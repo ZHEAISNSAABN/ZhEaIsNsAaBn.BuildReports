@@ -1,0 +1,113 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import reportsWorker from "../build-report-proxy/worker.js";
+import docsWorker from "../documentations-proxy/worker.js";
+
+// In-memory KV mock: get(key, "json") + list({ prefix }).
+function kv( entries ) {
+    const map = new Map( Object.entries( entries ) );
+    return {
+        async get( key, type ) {
+            const v = map.get( key );
+            return v === undefined ? null : ( type === "json" ? JSON.parse( JSON.stringify( v ) ) : v );
+        },
+        async list( { prefix } = {} ) {
+            const keys = [ ...map.keys() ].filter( k => k.startsWith( prefix ) ).map( name => ( { name } ) );
+            return { keys, list_complete: true, cursor: undefined };
+        },
+    };
+}
+
+// Upstream stub: records the target URL, answers 200.
+let lastUpstream = null;
+globalThis.fetch = async ( url ) => {
+    lastUpstream = String( url );
+    return new Response( `upstream:${url}`, { status: 200, headers: { "Content-Type": "text/plain" } } );
+};
+const req = ( path ) => new Request( `https://hassanragai.dev${path}` );
+
+const reportsEnv = {
+    REPORTS: kv( {
+        "project:essentials:prod": { name: "ZhEaIsNsAaBn.Essentials", slug: "essentials", origin: "https://prod.zheaisnsaabn-reports-essentials.pages.dev", branch: "Prod", commit: "aaaaaaa1111111", status: "passed", updatedAt: "2026-11-28T03:00:00Z" },
+        "project:essentials:dev": { name: "ZhEaIsNsAaBn.Essentials", slug: "essentials", origin: "https://zheaisnsaabn-reports-essentials.pages.dev", branch: "Dev", commit: "bbbbbbb2222222", status: "failed", updatedAt: "2026-11-28T04:00:00Z" },
+        "project:essentials:prod:0.9.0": { name: "ZhEaIsNsAaBn.Essentials", slug: "essentials", origin: "https://v0-9-0.zheaisnsaabn-reports-essentials.pages.dev", branch: "Prod", commit: "aaaaaaa1111111", status: "passed", updatedAt: "2026-11-28T03:00:00Z" },
+        // Legacy bare key (pre-branch CI) — reads as the Dev entry.
+        "project:library": { name: "ZhEaIsNsAaBn.Libraries", slug: "library", origin: "https://zheaisnsaabn-reports.pages.dev", branch: "Dev", commit: "ccccccc3333333", status: "passed", updatedAt: "2026-11-25T18:14:45Z" },
+    } ),
+};
+
+const docsEnv = {
+    DOCS: kv( {
+        "docs:prod": { origin: "https://prod.zheaisnsaabn-docs.pages.dev", branch: "Prod", commit: "ddddddd4444444", status: "passed", updatedAt: "2026-11-28T03:00:00Z" },
+        "docs:dev": { origin: "https://zheaisnsaabn-docs.pages.dev", branch: "Dev", commit: "eeeeeee5555555", status: "passed", updatedAt: "2026-11-28T04:00:00Z" },
+        "docs:prod:layerresponse-0.9.0": { origin: "https://v-layerresponse-0-9-0.zheaisnsaabn-docs.pages.dev", branch: "Prod", commit: "ddddddd4444444", status: "passed", updatedAt: "2026-11-28T03:00:00Z" },
+    } ),
+};
+
+test( "reports index lists projects, branches and Prod versions", async () => {
+    const res = await reportsWorker.fetch( req( "/BuildReports/" ), reportsEnv );
+    assert.equal( res.status, 200 );
+    const html = await res.text();
+    assert.match( html, /ZhEaIsNsAaBn\.Essentials/ );
+    assert.match( html, /prod\/0\.9\.0/ );
+    assert.match( html, /ZhEaIsNsAaBn\.Libraries/ );
+} );
+
+test( "reports bare slug maps to Prod", async () => {
+    await reportsWorker.fetch( req( "/BuildReports/essentials/" ), reportsEnv );
+    assert.equal( lastUpstream, "https://prod.zheaisnsaabn-reports-essentials.pages.dev/" );
+} );
+
+test( "reports /dev/ maps to the Dev entry", async () => {
+    await reportsWorker.fetch( req( "/BuildReports/essentials/dev/" ), reportsEnv );
+    assert.equal( lastUpstream, "https://zheaisnsaabn-reports-essentials.pages.dev/" );
+} );
+
+test( "reports /prod/<version>/ maps to the version entry with the content path", async () => {
+    await reportsWorker.fetch( req( "/BuildReports/essentials/prod/0.9.0/coverage/" ), reportsEnv );
+    assert.equal( lastUpstream, "https://v0-9-0.zheaisnsaabn-reports-essentials.pages.dev/coverage/" );
+} );
+
+test( "reports bare slug falls back to Dev, then the legacy key", async () => {
+    await reportsWorker.fetch( req( "/BuildReports/library/" ), reportsEnv );
+    assert.equal( lastUpstream, "https://zheaisnsaabn-reports.pages.dev/" );
+} );
+
+test( "reports unknown slug and bad slug are 404", async () => {
+    assert.equal( ( await reportsWorker.fetch( req( "/BuildReports/nope/" ), reportsEnv ) ).status, 404 );
+    assert.equal( ( await reportsWorker.fetch( req( "/BuildReports/Bad_Slug!/" ), reportsEnv ) ).status, 404 );
+} );
+
+test( "reports branch root without a slash redirects to the slashed branch root", async () => {
+    const res = await reportsWorker.fetch( req( "/BuildReports/essentials/dev" ), reportsEnv );
+    assert.equal( res.status, 301 );
+    assert.equal( res.headers.get( "Location" ), "https://hassanragai.dev/BuildReports/essentials/dev/" );
+} );
+
+test( "docs bare path maps to Prod", async () => {
+    await docsWorker.fetch( req( "/Documentations/" ), docsEnv );
+    assert.equal( lastUpstream, "https://prod.zheaisnsaabn-docs.pages.dev/" );
+} );
+
+test( "docs /dev/ maps to the Dev entry", async () => {
+    await docsWorker.fetch( req( "/Documentations/dev/" ), docsEnv );
+    assert.equal( lastUpstream, "https://zheaisnsaabn-docs.pages.dev/" );
+} );
+
+test( "docs /prod/<version>/ maps to the version entry", async () => {
+    await docsWorker.fetch( req( "/Documentations/prod/layerresponse-0.9.0/ZhEaIsNsAaBn.LayerResponse/" ), docsEnv );
+    assert.equal( lastUpstream, "https://v-layerresponse-0-9-0.zheaisnsaabn-docs.pages.dev/ZhEaIsNsAaBn.LayerResponse/" );
+} );
+
+test( "docs content path under Prod proxies to the Prod origin", async () => {
+    await docsWorker.fetch( req( "/Documentations/ZhEaIsNsAaBn.LayerResponse/" ), docsEnv );
+    assert.equal( lastUpstream, "https://prod.zheaisnsaabn-docs.pages.dev/ZhEaIsNsAaBn.LayerResponse/" );
+} );
+
+test( "docs /versions/ renders the branches and versions list", async () => {
+    const res = await docsWorker.fetch( req( "/Documentations/versions/" ), docsEnv );
+    assert.equal( res.status, 200 );
+    const html = await res.text();
+    assert.match( html, /layerresponse-0\.9\.0/ );
+    assert.match( html, /dev/ );
+} );

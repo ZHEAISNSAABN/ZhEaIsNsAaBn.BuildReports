@@ -1,0 +1,1 @@
+{"name":"zheaisnsaabn-buildreports","private":true,"scripts":{"test":"node --test workers/test/smoke.mjs"},"type":"module"}

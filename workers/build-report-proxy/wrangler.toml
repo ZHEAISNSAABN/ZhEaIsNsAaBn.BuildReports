@@ -1,0 +1,12 @@
+name = "build-report-proxy"
+main = "worker.js"
+compatibility_date = "2026-11-28"
+
+# Route already exists on the zone (hassanragai.dev/BuildReports*); deploying with it
+# here keeps the route attached to this Worker.
+route = { pattern = "hassanragai.dev/BuildReports*", zone_name = "hassanragai.dev" }
+
+[[kv_namespaces]]
+binding = "REPORTS"
+# Filled in by CI from the CLOUDFLARE_KV_REPORTS_ID repo variable (see README.md).
+id = "PLACEHOLDER_REPORTS_KV_ID"

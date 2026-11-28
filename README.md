@@ -1,2 +1,64 @@
 # ZhEaIsNsAaBn.BuildReports
-Shared shell for hassanragai.dev/BuildReports and /Documentations — Cloudflare Workers + KV registry; each repo publishes its own reports and docs data
+
+The shared shell for <https://hassanragai.dev/BuildReports> and
+<https://hassanragai.dev/Documentations>. It holds **no** report or docs content —
+only the two Cloudflare Workers and the KV registry routing. Each repository
+publishes its own data: its own Pages site, plus one KV entry per branch and one
+per Prod version.
+
+## The two Workers
+
+| Worker | Route | KV | Serves |
+|---|---|---|---|
+| `build-report-proxy` | `hassanragai.dev/BuildReports*` | `REPORTS` | Per-repo build reports (coverage, SonarQube, Allure) |
+| `documentations-proxy` | `hassanragai.dev/Documentations*` | `DOCS` | The docs site (all packages) |
+
+## URLs
+
+Bare means **Prod** — the public face is the released state. Until a repo has its
+first Prod run, the bare URL falls back to Dev.
+
+- BuildReports: `/BuildReports/<slug>/` (Prod) · `/dev/` · `/uat/` · `/prod/` ·
+  `/prod/<version>/` (e.g. `/BuildReports/essentials/prod/0.9.0/`)
+- Documentations: `/Documentations/` (Prod) · `/dev/` · `/uat/` · `/prod/` ·
+  `/prod/<version>/` (e.g. `/Documentations/prod/layerresponse-0.9.0/`)
+- `/Documentations/versions/` — the Worker-rendered list of docs branches + versions
+- `/BuildReports/` — the Worker-rendered index: every project, its branches, its
+  Prod versions
+
+A Prod version is a whole-site snapshot. For reports it is the package version
+(`0.9.0`); for docs it is named after the package release that triggered it
+(`layerresponse-0.9.0`). Branch deployments are Pages branch deployments in the
+repo's own Pages project; the version branch name is dashified (`v0-9-0`,
+`v-layerresponse-0-9-0`) so the Pages wildcard certificate covers it.
+
+## Registry
+
+Full schema and the register step each repo runs: [docs/REGISTRY.md](docs/REGISTRY.md).
+
+## Repo settings
+
+- **Variables:** `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_KV_REPORTS_ID`,
+  `CLOUDFLARE_KV_DOCS_ID`
+- **Secrets:** `CLOUDFLARE_API_TOKEN` (deploy)
+
+The `DOCS` KV namespace must be created first (Cloudflare dashboard, or
+`wrangler kv namespace create DOCS`); its ID goes in `CLOUDFLARE_KV_DOCS_ID`.
+`REPORTS` already exists — its ID goes in `CLOUDFLARE_KV_REPORTS_ID`. The
+`Documentations*` route is a one-time manual setup on the zone (like
+`uikit-proxy`); the `BuildReports*` route already exists.
+
+## Local check
+
+```bash
+npm test   # node --test: routing smoke test with a mock KV and mock upstream
+```
+
+## Deploy
+
+CI deploys both Workers on every Dev push (after the smoke test). Until the KV IDs
+above are set, the deploy job fails at the substitution step and the Workers can
+still be uploaded by hand from the Cloudflare dashboard — the bindings already
+exist there for `build-report-proxy`.
+
+Branches: `Dev` → `UAT` → `Prod`, feature branches with a PR to `Dev`.

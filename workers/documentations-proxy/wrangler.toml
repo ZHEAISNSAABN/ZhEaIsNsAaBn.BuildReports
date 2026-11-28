@@ -1,0 +1,14 @@
+name = "documentations-proxy"
+main = "worker.js"
+compatibility_date = "2026-11-28"
+
+# One-time manual setup on the zone (like uikit-proxy): the route
+# hassanragai.dev/Documentations* must exist before this Worker serves anything.
+route = { pattern = "hassanragai.dev/Documentations*", zone_name = "hassanragai.dev" }
+
+[[kv_namespaces]]
+binding = "DOCS"
+# Filled in by CI from the CLOUDFLARE_KV_DOCS_ID repo variable (see README.md).
+# The DOCS namespace itself must be created first (dashboard or
+# `wrangler kv namespace create DOCS`); its ID goes in that variable.
+id = "PLACEHOLDER_DOCS_KV_ID"

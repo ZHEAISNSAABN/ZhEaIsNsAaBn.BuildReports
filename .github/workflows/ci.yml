@@ -1,0 +1,81 @@
+# ZhEaIsNsAaBn.BuildReports CI — validates both Workers, deploys them on Dev.
+# The Workers are the shared shell for hassanragai.dev/BuildReports and
+# /Documentations: they hold no report or docs content, only the index/proxy and the
+# KV registry routing. Each repo publishes its own data (see docs/REGISTRY.md).
+name: CI
+
+on:
+  push:
+    branches: [ Dev ]
+  pull_request:
+    branches: [ Dev ]
+  workflow_dispatch:
+
+concurrency:
+  group: buildreports-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref_name == 'Dev' }}
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Workers
+    runs-on: [ self-hosted, home ]
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      # Syntax + routing smoke test (mock KV, mock upstream) — the Workers must route
+      # bare slug → Prod, branches, and Prod versions before they ever deploy.
+      - name: Test Workers
+        run: npm test
+
+  deploy:
+    name: Deploy Workers
+    needs: validate
+    if: ${{ !cancelled() && github.ref_name == 'Dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    runs-on: [ self-hosted, home ]
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    concurrency:
+      group: buildreports-workers
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      # The KV namespace IDs are repo variables (see README.md) — they are substituted
+      # into the wrangler configs here so the committed files never carry a real ID.
+      - name: Fill KV namespace IDs
+        shell: bash
+        run: |
+          sed -i 's/PLACEHOLDER_REPORTS_KV_ID/${{ vars.CLOUDFLARE_KV_REPORTS_ID }}/' workers/build-report-proxy/wrangler.toml
+          sed -i 's/PLACEHOLDER_DOCS_KV_ID/${{ vars.CLOUDFLARE_KV_DOCS_ID }}/' workers/documentations-proxy/wrangler.toml
+
+      - name: Deploy build-report-proxy
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: workers/build-report-proxy
+          command: deploy
+
+      - name: Deploy documentations-proxy
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: workers/documentations-proxy
+          command: deploy
