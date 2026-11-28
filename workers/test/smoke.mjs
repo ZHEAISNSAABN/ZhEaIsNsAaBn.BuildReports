@@ -38,9 +38,13 @@ const reportsEnv = {
 
 const docsEnv = {
     DOCS: kv( {
+        // Hub (guides + landing, from ZhEaIsNsAaBn.Documentations)
         "docs:prod": { origin: "https://prod.zheaisnsaabn-docs.pages.dev", branch: "Prod", commit: "ddddddd4444444", status: "passed", updatedAt: "2026-11-28T03:00:00Z" },
         "docs:dev": { origin: "https://zheaisnsaabn-docs.pages.dev", branch: "Dev", commit: "eeeeeee5555555", status: "passed", updatedAt: "2026-11-28T04:00:00Z" },
-        "docs:prod:layerresponse-0.9.0": { origin: "https://v-layerresponse-0-9-0.zheaisnsaabn-docs.pages.dev", branch: "Prod", commit: "ddddddd4444444", status: "passed", updatedAt: "2026-11-28T03:00:00Z" },
+        // One package site (built and pushed by the package repo itself)
+        "docs:pkg:layerresponse:prod": { origin: "https://prod.zheaisnsaabn-docs-layerresponse.pages.dev", branch: "Prod", commit: "ddddddd4444444", status: "passed", updatedAt: "2026-11-28T03:00:00Z", package: "LayerResponse" },
+        "docs:pkg:layerresponse:dev": { origin: "https://zheaisnsaabn-docs-layerresponse.pages.dev", branch: "Dev", commit: "eeeeeee5555555", status: "passed", updatedAt: "2026-11-28T04:00:00Z", package: "LayerResponse" },
+        "docs:pkg:layerresponse:prod:0.9.0": { origin: "https://v-layerresponse-0-9-0.zheaisnsaabn-docs-layerresponse.pages.dev", branch: "Prod", commit: "ddddddd4444444", status: "passed", updatedAt: "2026-11-28T03:00:00Z", package: "LayerResponse" },
     } ),
 };
 
@@ -84,30 +88,50 @@ test( "reports branch root without a slash redirects to the slashed branch root"
     assert.equal( res.headers.get( "Location" ), "https://hassanragai.dev/BuildReports/essentials/dev/" );
 } );
 
-test( "docs bare path maps to Prod", async () => {
+test( "docs bare path maps to hub Prod", async () => {
     await docsWorker.fetch( req( "/Documentations/" ), docsEnv );
     assert.equal( lastUpstream, "https://prod.zheaisnsaabn-docs.pages.dev/" );
 } );
 
-test( "docs /dev/ maps to the Dev entry", async () => {
+test( "docs /dev/ and /prod/ map to the hub branches", async () => {
     await docsWorker.fetch( req( "/Documentations/dev/" ), docsEnv );
     assert.equal( lastUpstream, "https://zheaisnsaabn-docs.pages.dev/" );
+    await docsWorker.fetch( req( "/Documentations/prod/" ), docsEnv );
+    assert.equal( lastUpstream, "https://prod.zheaisnsaabn-docs.pages.dev/" );
 } );
 
-test( "docs /prod/<version>/ maps to the version entry", async () => {
-    await docsWorker.fetch( req( "/Documentations/prod/layerresponse-0.9.0/ZhEaIsNsAaBn.LayerResponse/" ), docsEnv );
-    assert.equal( lastUpstream, "https://v-layerresponse-0-9-0.zheaisnsaabn-docs.pages.dev/ZhEaIsNsAaBn.LayerResponse/" );
+test( "docs package bare path maps to the package Prod site (case-insensitive)", async () => {
+    await docsWorker.fetch( req( "/Documentations/LayerResponse/" ), docsEnv );
+    assert.equal( lastUpstream, "https://prod.zheaisnsaabn-docs-layerresponse.pages.dev/" );
+    await docsWorker.fetch( req( "/Documentations/layerresponse/" ), docsEnv );
+    assert.equal( lastUpstream, "https://prod.zheaisnsaabn-docs-layerresponse.pages.dev/" );
 } );
 
-test( "docs content path under Prod proxies to the Prod origin", async () => {
-    await docsWorker.fetch( req( "/Documentations/ZhEaIsNsAaBn.LayerResponse/" ), docsEnv );
-    assert.equal( lastUpstream, "https://prod.zheaisnsaabn-docs.pages.dev/ZhEaIsNsAaBn.LayerResponse/" );
+test( "docs package /dev/ maps to the package Dev site", async () => {
+    await docsWorker.fetch( req( "/Documentations/LayerResponse/dev/" ), docsEnv );
+    assert.equal( lastUpstream, "https://zheaisnsaabn-docs-layerresponse.pages.dev/" );
 } );
 
-test( "docs /versions/ renders the branches and versions list", async () => {
+test( "docs package /prod/<version>/ maps to the version site with the content path", async () => {
+    await docsWorker.fetch( req( "/Documentations/LayerResponse/prod/0.9.0/api/" ), docsEnv );
+    assert.equal( lastUpstream, "https://v-layerresponse-0-9-0.zheaisnsaabn-docs-layerresponse.pages.dev/api/" );
+} );
+
+test( "docs package content path proxies to the package Prod site", async () => {
+    await docsWorker.fetch( req( "/Documentations/LayerResponse/api/ZhEaIsNsAaBn.LayerResponse/" ), docsEnv );
+    assert.equal( lastUpstream, "https://prod.zheaisnsaabn-docs-layerresponse.pages.dev/api/ZhEaIsNsAaBn.LayerResponse/" );
+} );
+
+test( "docs hub content path proxies to the hub Prod site", async () => {
+    await docsWorker.fetch( req( "/Documentations/getting-started/" ), docsEnv );
+    assert.equal( lastUpstream, "https://prod.zheaisnsaabn-docs.pages.dev/getting-started/" );
+} );
+
+test( "docs /versions/ renders the hub and the packages with their versions", async () => {
     const res = await docsWorker.fetch( req( "/Documentations/versions/" ), docsEnv );
     assert.equal( res.status, 200 );
     const html = await res.text();
-    assert.match( html, /layerresponse-0\.9\.0/ );
-    assert.match( html, /dev/ );
+    assert.match( html, /LayerResponse/ );
+    assert.match( html, /0\.9\.0/ );
+    assert.match( html, /Hub/ );
 } );

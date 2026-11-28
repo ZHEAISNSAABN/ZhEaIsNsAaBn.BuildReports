@@ -55,14 +55,25 @@ that run's branch, commit, outcome and the deployment URL.)
 
 ## Documentations — KV namespace `DOCS`
 
-The docs site is one site for all packages, so its keys carry no slug:
+The docs site is a hub plus one API-docs site per package. The hub (guides +
+landing, from `ZhEaIsNsAaBn.Documentations`) registers the plain branch keys; each
+package repo builds its own API docs and registers its own keys — the package repos
+never read each other, and no repo reads another repo at all.
 
-| Key | When it is written |
-|---|---|
-| `docs:dev` / `docs:uat` / `docs:prod` | Every docs run for that branch |
-| `docs:prod:<version>` | Every Prod docs run, for the package release that triggered it (e.g. `layerresponse-0.9.0`) |
+| Key | Written by | When |
+|---|---|---|
+| `docs:dev` / `docs:uat` / `docs:prod` | the docs repo | Every hub run for that branch |
+| `docs:pkg:<slug>:dev` / `:uat` / `:prod` | the package repo | Every API-docs run for that branch |
+| `docs:pkg:<slug>:prod:<version>` | the package repo | Every Prod API-docs run, for the package version it ships (e.g. `0.9.0`) |
 
-Value: `{"origin":"https://<branch>.zheaisnsaabn-docs.pages.dev","branch":"Prod","commit":"...","status":"passed","updatedAt":"..."}` — same fields as above, minus `name`/`slug`.
+- `<slug>` is the package short name, lowercased — the package id without the
+  `ZhEaIsNsAaBn.` prefix (`layerresponse`, `apiresponses`). The public URL uses the
+  short name with its normal casing (`/Documentations/LayerResponse/`); the Worker
+  matches it case-insensitively.
+- Value: `{"origin":"https://<branch>.<project>.pages.dev","branch":"Prod","commit":"...","status":"passed","updatedAt":"...","package":"LayerResponse"}` — same fields as the reports entries, plus `package` (the display name) on the package keys. The hub keys carry no `package`.
+
+The hub has no version snapshots — versions live on the package sites, where the
+package release that triggered them is known.
 
 ## Routing rules (what the Workers do)
 
@@ -70,10 +81,12 @@ Value: `{"origin":"https://<branch>.zheaisnsaabn-docs.pages.dev","branch":"Prod"
   legacy bare key. `/dev/`, `/uat/`, `/prod/` → that branch. `/prod/<version>/`
   (version looks like `0.9.0`) → that Prod version. Anything else is a content path
   under Prod. `/BuildReports/` renders the index from all `project:*` keys.
-- **Documentations:** `/Documentations/` → Prod docs, falling back to Dev.
-  `/dev/`, `/uat/`, `/prod/` → that branch. `/prod/<version>/` (version looks like
-  `layerresponse-0.9.0`) → that Prod version. `/versions/` renders the branches +
-  versions list. Anything else is a content path under Prod.
+- **Documentations:** `/Documentations/` → hub Prod docs, falling back to Dev.
+  `/dev/`, `/uat/`, `/prod/` → that hub branch. `/Documentations/<Package>/` →
+  that package's Prod API docs (short name, case-insensitive), `/<Package>/dev|uat|prod/`
+  → that package branch, `/<Package>/prod/<version>/` (version looks like `0.9.0`) →
+  that package Prod version. Any other first segment is a hub guide page under Prod.
+  `/versions/` renders the hub branches plus every package's branches and versions.
 
 Both Workers only proxy to `https://*.pages.dev` origins (allowlist), and keep
 Pages' own redirects inside the public prefix.

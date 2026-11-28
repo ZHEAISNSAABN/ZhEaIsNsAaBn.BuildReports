@@ -20,16 +20,25 @@ first Prod run, the bare URL falls back to Dev.
 
 - BuildReports: `/BuildReports/<slug>/` (Prod) · `/dev/` · `/uat/` · `/prod/` ·
   `/prod/<version>/` (e.g. `/BuildReports/essentials/prod/0.9.0/`)
-- Documentations: `/Documentations/` (Prod) · `/dev/` · `/uat/` · `/prod/` ·
-  `/prod/<version>/` (e.g. `/Documentations/prod/layerresponse-0.9.0/`)
-- `/Documentations/versions/` — the Worker-rendered list of docs branches + versions
+- Documentations: `/Documentations/` (Prod hub) · `/dev/` · `/uat/` · `/prod/` ·
+  `/Documentations/<Package>/` (e.g. `/Documentations/LayerResponse/`) ·
+  `/<Package>/prod/<version>/` (e.g. `/Documentations/LayerResponse/prod/0.9.0/`)
+- `/Documentations/versions/` — the Worker-rendered list of the hub branches and
+  every package's branches and versions
 - `/BuildReports/` — the Worker-rendered index: every project, its branches, its
   Prod versions
 
+Package URLs use the **short name** — the package id without the `ZhEaIsNsAaBn.`
+prefix (`LayerResponse`, not `ZhEaIsNsAaBn.LayerResponse`). The prefix is constant
+noise: the site is already his namespace, and the full package id still shows on
+the package's own pages and in NuGet.
+
 A Prod version is a whole-site snapshot. For reports it is the package version
-(`0.9.0`); for docs it is named after the package release that triggered it
-(`layerresponse-0.9.0`). Branch deployments are Pages branch deployments in the
-repo's own Pages project; the version branch name is dashified (`v0-9-0`,
+(`0.9.0`); for a package's API docs it is the same package version
+(`/Documentations/LayerResponse/prod/0.9.0/`). The hub has no version snapshots —
+versions live on the package sites, where the package release that triggered them
+is known. Branch deployments are Pages branch deployments in the repo's own Pages
+project; the version branch name is dashified (`v0-9-0`,
 `v-layerresponse-0-9-0`) so the Pages wildcard certificate covers it.
 
 ## Registry
