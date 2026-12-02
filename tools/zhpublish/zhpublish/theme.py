@@ -3,7 +3,7 @@
 The UiKit Sunset stylesheet (hassanragai.dev/uikit/themes/sunset.css) provides
 the --zh-* tokens; the CSS below only lays out the page chrome, mirroring the
 ZhEaIsNsAaBn.Essentials reports landing and the SlopThreshold report pages
-(pills: pass #2ea44f, fail #cf222e, skip #6e7781, info #1f6feb).
+(pills: pass #1a7f37, fail #cf222e, skip #6e7781, info #1f6feb).
 """
 import html
 
@@ -11,17 +11,22 @@ FAVICON = "https://hassanragai.dev/uikit/brand/logo/favicon.ico"
 RIBBON = "https://hassanragai.dev/uikit/brand/logo/ribbon-64.png"
 SUNSET_CSS = "https://hassanragai.dev/uikit/themes/sunset.css"
 
-PILL_COLORS = {"pass": "#2ea44f", "fail": "#cf222e", "skip": "#6e7781", "info": "#1f6feb"}
+PILL_COLORS = {"pass": "#1a7f37", "fail": "#cf222e", "skip": "#6e7781", "info": "#1f6feb"}
 
 CSS = """
 :root { color-scheme: dark; --bg: var(--zh-bg); --bg-card: var(--zh-surface); --bg-raised: var(--zh-surface-muted); --fg: var(--zh-text); --muted: var(--zh-muted); --faint: var(--zh-faint); --line: var(--zh-line); --amber: var(--zh-amber); --orange: var(--zh-orange); --rose: var(--zh-rose); --rose-deep: var(--zh-rose-deep); }
 * { box-sizing: border-box; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.skip-link { position: fixed; top: 10px; inset-inline-start: 10px; z-index: 100; padding: 10px 16px; border-radius: 8px; background: var(--amber); color: #15121A; font-weight: 700; transform: translateY(-300%); }
+.skip-link:focus-visible { transform: none; text-decoration: none; }
+h1, h2, h3 { text-wrap: balance; }
+p, li { text-wrap: pretty; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
 main { max-width: 880px; margin: 0 auto; padding: 40px 16px 56px; }
 main.wide { max-width: 1180px; }
 header.brand { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; flex-wrap: wrap; }
 header.brand img { width: 36px; height: 36px; flex: none; border-radius: 8px; }
-header.brand a { color: var(--fg); font-weight: 700; text-decoration: none; }
+header.brand a { color: var(--fg); font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 12px; }
 header.brand a:hover { color: var(--amber); }
 header.brand span { color: var(--faint); font-size: .9rem; }
 .rule { height: 3px; border: 0; border-radius: 2px; margin: 0 0 24px; background: linear-gradient(90deg, var(--amber), var(--orange), var(--rose), var(--rose-deep)); }
@@ -41,37 +46,63 @@ a.card:hover, a.card:focus-visible { border-color: var(--rose); }
 .card strong { color: var(--amber); }
 .card .summary { display: block; color: var(--muted); font-size: .9rem; margin-top: 2px; }
 .pill { display: inline-block; padding: .1rem .6rem; border-radius: 999px; font-size: .78rem; font-weight: 700; color: #fff; vertical-align: middle; }
-.pill.pass { background: #2ea44f; } .pill.fail { background: #cf222e; } .pill.skip { background: #6e7781; } .pill.info { background: #1f6feb; }
+.pill.pass { background: #1a7f37; } .pill.fail { background: #cf222e; } .pill.skip { background: #6e7781; } .pill.info { background: #1f6feb; }
 a { color: var(--zh-rose-soft, var(--rose)); }
 pre { background: var(--bg-raised); border: 1px solid var(--line); padding: 1rem; overflow: auto; border-radius: .6rem; white-space: pre-wrap; font-size: .84rem; direction: ltr; text-align: left; }
 code { background: var(--bg-card); border-radius: .3rem; padding: .05rem .3rem; font-size: .9em; direction: ltr; }
 pre code { background: transparent; padding: 0; }
-table { border-collapse: collapse; margin: 1em 0; }
-th, td { border: 1px solid var(--line); padding: .4rem .7rem; text-align: start; }
+/* Tables: scroll wrapper + sticky headers keep wide report tables
+   legible on small screens without losing header context. */
+.table-wrap { overflow: auto; max-inline-size: 100%; margin: 1em 0; border: 1px solid var(--line); border-radius: .6rem; container-type: inline-size; }
+.table-wrap table { margin: 0; }
+table { border-collapse: separate; border-spacing: 0; }
+th, td { border-inline-end: 1px solid var(--line); border-block-end: 1px solid var(--line); padding: .4rem .7rem; text-align: start; }
+th:last-child, td:last-child { border-inline-end: 0; }
+tbody tr:last-child :is(th, td) { border-block-end: 0; }
 th { background: var(--bg-raised); }
+thead th { position: sticky; top: 0; z-index: 2; }
+tbody th { position: sticky; inset-inline-start: 0; z-index: 1; }
 footer { margin-top: 40px; font-size: .85rem; color: var(--muted); }
 footer a { color: var(--amber); }
 .layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start; }
-@media (max-width: 820px) { .layout { grid-template-columns: 1fr; } }
-nav.sidebar { background: var(--bg-card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font-size: .92rem; }
+@media (max-width: 820px) { .layout { grid-template-columns: 1fr; } nav.sidebar { position: static; max-height: none; } }
+nav.sidebar { background: var(--bg-card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font-size: .92rem; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; }
 nav.sidebar ul { list-style: none; padding-inline-start: 14px; margin: 4px 0; }
 nav.sidebar > ul { padding-inline-start: 0; }
 nav.sidebar a { color: var(--muted); text-decoration: none; }
 nav.sidebar a:hover, nav.sidebar a.active { color: var(--rose); }
 nav.sidebar .section { color: var(--faint); font-weight: 700; text-transform: uppercase; font-size: .75rem; letter-spacing: .04em; margin-top: 10px; }
-aside.toc { background: var(--bg-raised); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; font-size: .9rem; margin-bottom: 20px; }
-aside.toc ul { list-style: none; padding-inline-start: 12px; margin: 4px 0; }
-aside.toc > ul { padding-inline-start: 0; }
-aside.toc a { color: var(--muted); text-decoration: none; }
-aside.toc a:hover { color: var(--rose); }
+.toc { background: var(--bg-raised); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; font-size: .9rem; margin-bottom: 20px; }
+.toc ul { list-style: none; padding-inline-start: 12px; margin: 4px 0; }
+.toc > ul { padding-inline-start: 0; }
+.toc a { color: var(--muted); text-decoration: none; }
+.toc a:hover { color: var(--rose); }
 .admonition { border: 1px solid var(--line); border-inline-start: 4px solid var(--amber); background: var(--bg-card); border-radius: 8px; padding: 10px 16px; margin: 1em 0; }
 .admonition .admonition-title { font-weight: 700; color: var(--amber); margin: 0 0 .3em; }
 .admonition.warning, .admonition.caution { border-inline-start-color: #cf222e; }
 .admonition.warning .admonition-title, .admonition.caution .admonition-title { color: #ff7b72; }
-.admonition.tip { border-inline-start-color: #2ea44f; }
+.admonition.tip { border-inline-start-color: #1a7f37; }
 .admonition.tip .admonition-title { color: #3ddc84; }
 .headerlink { color: var(--faint); text-decoration: none; font-size: .8em; margin-inline-start: .3em; }
 input.search { width: 100%; padding: .6rem .8rem; border-radius: 8px; border: 1px solid var(--line); background: var(--bg-card); color: var(--fg); font-size: 1rem; }
+/* Prose links carry an underline so they are not identified by colour alone */
+article a:not(.headerlink), main > p a, td a, footer a { text-decoration: underline; text-underline-offset: 2px; }
+.codehilite { position: relative; }
+.codehilite pre { white-space: pre; }
+.copy-btn { position: absolute; top: .4rem; inset-inline-end: .4rem; padding: .25rem .6rem; border-radius: 6px; border: 1px solid var(--line); background: var(--bg-card); color: var(--muted); font-size: .78rem; cursor: pointer; }
+.copy-btn:hover { color: var(--fg); border-color: var(--rose); }
+@media print {
+  :root { color-scheme: light; }
+  body { background: #fff; color: #111; }
+  nav.sidebar, nav.switcher, .toc, .skip-link, .copy-btn, search, .rule { display: none; }
+  .layout { grid-template-columns: 1fr; }
+  main { max-width: none; padding: 0; }
+  a { color: #111; }
+  .card, .codehilite, pre, .table-wrap { break-inside: avoid; }
+  pre, .codehilite, .card, nav.sidebar { background: #fff; border-color: #ccc; }
+  th { background: #eee; }
+  .pill { border: 1px solid #111; }
+}
 """
 
 # Pygments (.codehilite) token colors in the Sunset palette, mapped from the
@@ -111,18 +142,41 @@ def page(title, body, *, lang="en", direction="ltr", wide=False, extra_head=""):
 <html lang="{html.escape(lang)}" dir="{html.escape(direction)}">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#15121A">
   <title>{html.escape(title)}</title>
-  <link rel="icon" href="{FAVICON}">
+  <link rel="icon" href="{FAVICON}" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="32x32" href="https://hassanragai.dev/uikit/brand/logo/ribbon-32.png">
+  <link rel="apple-touch-icon" href="https://hassanragai.dev/uikit/brand/logo/ribbon-256.png">
   <link rel="stylesheet" href="{SUNSET_CSS}">
   <style>{CSS}{CODEHILITE_CSS}</style>
 {extra_head}</head>
 <body>
-  <main{main_cls}>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <main id="content" tabindex="-1"{main_cls}>
 {body}
   </main>
+  <script>
+  // Copy buttons on code blocks (progressive: only with the Clipboard API)
+  if (navigator.clipboard && navigator.clipboard.writeText) {{
+    document.querySelectorAll('.codehilite').forEach(function (box) {{
+      var pre = box.querySelector('pre');
+      if (!pre) return;
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'copy-btn';
+      btn.textContent = 'Copy';
+      btn.addEventListener('click', function () {{
+        navigator.clipboard.writeText(pre.innerText).then(function () {{
+          btn.textContent = 'Copied';
+          setTimeout(function () {{ btn.textContent = 'Copy'; }}, 1600);
+        }});
+      }});
+      box.appendChild(btn);
+    }});
+  }}
+  </script>
 </body>
 </html>
 """
@@ -130,8 +184,7 @@ def page(title, body, *, lang="en", direction="ltr", wide=False, extra_head=""):
 
 def brand_header(section):
     return f"""    <header class="brand">
-      <a href="https://hassanragai.dev/"><img src="{RIBBON}" alt="ZhEaIsNsAaBn ribbon logo" width="36" height="36"></a>
-      <a href="https://hassanragai.dev/">hassanragai.dev</a>
+      <a href="https://hassanragai.dev/"><img src="{RIBBON}" alt="" width="36" height="36">hassanragai.dev</a>
       <span>/ {html.escape(section)}</span>
     </header>
     <hr class="rule">"""
@@ -144,7 +197,7 @@ def switcher(base, current_branch=None, all_label="All versions", all_href=None)
     for branch in ("Dev", "UAT", "Prod"):
         links.append(f'<a href="{base}/{branch.lower()}/">{branch}</a>')
     links.append(f'<a href="{html.escape(all_href or (base + "/"))}">{html.escape(all_label)}</a>')
-    return ('    <nav class="switcher">\n      <span>Branches:</span>\n      '
+    return ('    <nav class="switcher" aria-label="Branches">\n      <span>Branches:</span>\n      '
             + "\n      ".join(links) + "\n    </nav>")
 
 

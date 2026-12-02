@@ -16,7 +16,7 @@ FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures"
 class BadgeTests(unittest.TestCase):
     def test_svg_and_json(self):
         svg = badges.badge_svg("coverage", "88%", "pass")
-        self.assertIn("#2ea44f", svg)
+        self.assertIn("#1a7f37", svg)
         self.assertIn("coverage: 88%", svg)
         data = badges.badge_json("coverage", "88%", "fail")
         self.assertEqual(data, {"schemaVersion": 1, "label": "coverage",
@@ -27,7 +27,7 @@ class BadgeTests(unittest.TestCase):
             badges.write_badge(tmp, "gate", "gate", "passing", "pass")
             self.assertTrue((pathlib.Path(tmp) / "gate.svg").exists())
             written = json.loads((pathlib.Path(tmp) / "gate.json").read_text())
-            self.assertEqual(written["color"], "#2ea44f")
+            self.assertEqual(written["color"], "#1a7f37")
 
 
 class CoverageTests(unittest.TestCase):
@@ -121,6 +121,23 @@ class DocsTests(unittest.TestCase):
         html_text, _ = docsbuild.render_markdown("> [!WARNING]\n> Careful **now**.\n")
         self.assertIn('class="admonition warning"', html_text)
         self.assertIn("<strong>now</strong>", html_text)
+
+    def test_enhance_html_tables_and_images(self):
+        html_text, _ = docsbuild.render_markdown(
+            "| A | B |\n|---|---|\n| 1 | 2 |\n\n![alt](img.png)\n")
+        self.assertIn('class="table-wrap" tabindex="0" role="region"', html_text)
+        self.assertIn('<th scope="col">', html_text)
+        self.assertIn('loading="lazy" decoding="async"', html_text)
+
+    def test_page_shell_accessibility(self):
+        from zhpublish import theme
+        page = theme.page("T", "<h1>Hi</h1>")
+        self.assertIn('class="skip-link" href="#content"', page)
+        self.assertIn('<main id="content" tabindex="-1">', page)
+        self.assertIn("copy-btn", page)
+        self.assertIn("@media print", page)
+        self.assertIn("#1a7f37", page)
+        self.assertNotIn("#2ea44f", page)
 
     def test_toc_yml_parse(self):
         nodes = docsbuild.parse_toc_yml((FIXTURES / "sample-docs" / "toc.yml").read_text())
