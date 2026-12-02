@@ -45,6 +45,16 @@ project; the version branch name is dashified (`v0-9-0`,
 
 Full schema and the register step each repo runs: [docs/REGISTRY.md](docs/REGISTRY.md).
 
+## Publisher
+
+This repo also owns the reusable publisher every repo's CI calls to build
+and publish its reports and docs: the `zhpublish` tool
+(`tools/zhpublish/`), the `build-reports` / `build-docs` / `deploy-site`
+composite actions, and the `publish-reports` / `publish-docs` reusable
+workflows. How to call them (manifest schema, inputs, caller examples,
+pin policy): [docs/PUBLISHER.md](docs/PUBLISHER.md), with complete caller
+workflows in `examples/`.
+
 ## Repo settings
 
 - **Variables:** `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_KV_REPORTS_ID`,

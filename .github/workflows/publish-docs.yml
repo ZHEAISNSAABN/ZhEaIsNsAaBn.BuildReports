@@ -1,0 +1,127 @@
+# Reusable workflow: deploy a documentation site artifact to Cloudflare Pages
+# and register it in the DOCS KV registry (docs/REGISTRY.md). Callers pin this
+# workflow by full SHA; see docs/PUBLISHER.md.
+name: Publish docs
+
+on:
+  workflow_call:
+    inputs:
+      artifact-name:
+        description: Name of the uploaded docs-site artifact
+        type: string
+        required: false
+        default: docs-site
+      site-dir:
+        description: Directory the artifact is downloaded to
+        type: string
+        required: false
+        default: artifacts/docs
+      site-present:
+        description: Whether a site was built (false registers the run without deploying)
+        type: string
+        required: false
+        default: 'true'
+      pages-project:
+        description: Cloudflare Pages project name
+        type: string
+        required: true
+      registry:
+        description: docs-pkg or docs-hub
+        type: string
+        required: true
+      slug:
+        description: Package short name, lowercased (docs-pkg); hub slug for docs-hub
+        type: string
+        required: true
+      name:
+        description: Project display name
+        type: string
+        required: true
+      package:
+        description: Package display name (docs-pkg only)
+        type: string
+        required: false
+        default: ''
+      version:
+        description: Package version this run ships
+        type: string
+        required: true
+      status:
+        description: passed or failed
+        type: string
+        required: true
+      cloudflare-account-id:
+        description: Cloudflare account ID (vars.CLOUDFLARE_ACCOUNT_ID)
+        type: string
+        required: true
+      kv-namespace-id:
+        description: DOCS KV namespace ID
+        type: string
+        required: true
+      runs-on-json:
+        description: JSON runs-on value
+        type: string
+        required: false
+        default: '"ubuntu-latest"'
+      environment:
+        description: Deployment environment name
+        type: string
+        required: false
+        default: reports
+      environment-url:
+        description: Deployment environment URL
+        type: string
+        required: false
+        default: ''
+      dry-run:
+        description: Print facts and KV JSON, skip Wrangler
+        type: string
+        required: false
+        default: 'false'
+    secrets:
+      cloudflare-api-token:
+        description: Cloudflare API token (environment secret CLOUDFLARE_API_TOKEN)
+        required: true
+
+permissions:
+  actions: read
+
+jobs:
+  publish:
+    name: Publish docs
+    runs-on: ${{ fromJSON(inputs.runs-on-json) }}
+    timeout-minutes: 15
+    permissions:
+      actions: read
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ inputs.environment-url }}
+    concurrency:
+      group: docs-${{ inputs.slug }}
+      cancel-in-progress: false
+    steps:
+      - name: Download docs site
+        if: inputs.site-present == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ${{ inputs.site-dir }}
+
+      # Self-reference: pinned to this repo's own release SHA. Bump on every
+      # release (see the release checklist in docs/PUBLISHER.md).
+      - name: Deploy and register
+        uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/actions/deploy-site@7c42468551d49c392b8b6669778e247597a3c6b2
+        with:
+          site-dir: ${{ inputs.site-dir }}
+          site-present: ${{ inputs.site-present }}
+          pages-project: ${{ inputs.pages-project }}
+          registry: ${{ inputs.registry }}
+          slug: ${{ inputs.slug }}
+          name: ${{ inputs.name }}
+          package: ${{ inputs.package }}
+          version: ${{ inputs.version }}
+          status: ${{ inputs.status }}
+          dry-run: ${{ inputs.dry-run }}
+          cloudflare-api-token: ${{ secrets.cloudflare-api-token }}
+          cloudflare-account-id: ${{ inputs.cloudflare-account-id }}
+          kv-namespace-id: ${{ inputs.kv-namespace-id }}

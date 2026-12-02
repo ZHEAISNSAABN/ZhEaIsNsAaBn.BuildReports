@@ -1,0 +1,171 @@
+# Example caller: a .NET library repo publishing BuildReports + DocFX docs
+# through the reusable publisher (docs/PUBLISHER.md). Copy into the repo's
+# CI workflow and adapt the build steps; keep every publisher pin a full SHA.
+name: CI
+
+on:
+  push:
+    branches: [ Dev, UAT, Prod ]
+  pull_request:
+    branches: [ Dev ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: [ self-hosted, home ]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      status: ${{ steps.status.outputs.status }}
+      version: ${{ steps.version.outputs.version }}
+      site: ${{ steps.site.outputs.site }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Resolve package version
+        id: version
+        shell: bash
+        run: |
+          VERSION="$(grep -o '<VersionPrefix>[^<]*' Directory.Build.props | head -1 | cut -d'>' -f2)"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      # Build, test, coverage and the SonarQube scan run here (the scan wraps
+      # the build in this repo; the publisher only reads the result back).
+      - name: Build and test
+        id: build
+        run: |
+          dotnet build -c Release
+          dotnet test -c Release --collect:"XPlat Code Coverage" --results-directory artifacts/test-results
+
+      - name: Run status
+        id: status
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+        run: |
+          if [ "$BUILD_OUTCOME" = "success" ]; then echo "status=passed" >> "$GITHUB_OUTPUT"; else echo "status=failed" >> "$GITHUB_OUTPUT"; fi
+
+      # The manifest describes the reports site; textFile paths are relative
+      # to the manifest. Write the test log next to it.
+      - name: Write reports manifest
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          VERSION: ${{ steps.version.outputs.version }}
+          STATUS: ${{ steps.status.outputs.status }}
+        run: |
+          mkdir -p artifacts
+          cp artifacts/test-results/test-output.txt artifacts/unit-tests.txt 2>/dev/null || echo "no test output" > artifacts/unit-tests.txt
+          cat > artifacts/manifest.json <<EOF
+          {"project": {"name": "ZhEaIsNsAaBn.Essentials", "slug": "essentials",
+                       "version": "$VERSION", "branch": "$BRANCH_NAME", "commit": "$COMMIT_SHA",
+                       "status": "$STATUS",
+                       "repoUrl": "https://github.com/ZHEAISNSAABN/ZhEaIsNsAaBn.Essentials"},
+           "reports": [{"slug": "unit-tests", "title": "Unit tests",
+                        "status": "$([ "$STATUS" = passed ] && echo pass || echo fail)",
+                        "textFile": "unit-tests.txt"}],
+           "coverage": {"threshold": 80, "href": "coverage/"},
+           "badges": [{"slug": "version", "label": "version", "message": "v$VERSION", "status": "info"}]}
+          EOF
+
+      - name: Build reports site
+        id: reports
+        if: ${{ !cancelled() }}
+        uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/actions/build-reports@7c42468551d49c392b8b6669778e247597a3c6b2
+        with:
+          manifest: artifacts/manifest.json
+          out-dir: artifacts/reports
+          coverage-dir: artifacts/coverage
+          coverage-file: artifacts/coverage.cobertura.xml
+          sonar-host-url: ${{ vars.SONAR_HOST_URL }}
+          sonar-project-key: ${{ vars.SONAR_PROJECT_KEY }}
+          sonar-token: ${{ secrets.SONAR_TOKEN }}
+          sonar-badge-token: ${{ secrets.SONAR_BADGE_TOKEN }}
+
+      - name: Build docs site
+        id: docs
+        if: ${{ !cancelled() }}
+        uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/actions/build-docs@7c42468551d49c392b8b6669778e247597a3c6b2
+        with:
+          mode: docfx
+          out-dir: _site
+          docfx-config: docs/docfx.json
+
+      - name: Site built
+        id: site
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORTS_OUTCOME: ${{ steps.reports.outcome }}
+        run: |
+          if [ "$REPORTS_OUTCOME" = "success" ]; then echo "site=true" >> "$GITHUB_OUTPUT"; else echo "site=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Upload reports site
+        if: steps.site.outputs.site == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-site
+          path: artifacts/reports
+
+      - name: Upload docs site
+        if: steps.docs.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-site
+          path: _site
+
+  publish-reports:
+    name: Publish reports
+    needs: build
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    permissions:
+      actions: read
+    uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/workflows/publish-reports.yml@7c42468551d49c392b8b6669778e247597a3c6b2
+    with:
+      site-present: ${{ needs.build.outputs.site }}
+      pages-project: zheaisnsaabn-reports-essentials
+      slug: essentials
+      name: ZhEaIsNsAaBn.Essentials
+      version: ${{ needs.build.outputs.version }}
+      status: ${{ needs.build.outputs.status }}
+      legacy-key: 'true'
+      cloudflare-account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      kv-namespace-id: ${{ vars.CLOUDFLARE_KV_REPORTS_ID }}
+      runs-on-json: '["self-hosted","home"]'
+    secrets:
+      cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+  publish-docs:
+    name: Publish docs
+    needs: build
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    permissions:
+      actions: read
+    uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/workflows/publish-docs.yml@7c42468551d49c392b8b6669778e247597a3c6b2
+    with:
+      pages-project: zheaisnsaabn-docs-layerresponse
+      registry: docs-pkg
+      slug: layerresponse
+      name: ZhEaIsNsAaBn.LayerResponse
+      package: LayerResponse
+      version: ${{ needs.build.outputs.version }}
+      status: ${{ needs.build.outputs.status }}
+      cloudflare-account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      kv-namespace-id: ${{ vars.CLOUDFLARE_KV_DOCS_ID }}
+      runs-on-json: '["self-hosted","home"]'
+    secrets:
+      cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}

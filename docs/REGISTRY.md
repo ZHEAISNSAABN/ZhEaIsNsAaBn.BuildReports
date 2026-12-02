@@ -35,23 +35,31 @@ Value (same shape for every key):
 - `branch` is `Dev`, `UAT` or `Prod` (the version entries also carry `Prod`).
 - `status` is `passed` or `failed` (the run's outcome); `commit` is the full SHA.
 
-Register step (each repo's deploy job, after `pages deploy` — same `wrangler` the
-deploy used, one call per key):
+Register step: repos do not hand-write the KV calls. The publisher's
+`deploy-site` action (see [PUBLISHER.md](PUBLISHER.md)) computes the keys
+and values above with `zhpublish facts`, deploys the Pages site, and writes
+each KV entry from a JSON file via `--path --remote`:
 
 ```yaml
-- name: Register in BuildReports
-  uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+- name: Deploy reports and register in BuildReports
+  uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/actions/deploy-site@<PUBLISHER_SHA>
   with:
-    apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-    accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-    command: >-
-      kv key put --namespace-id=${{ vars.CLOUDFLARE_KV_REPORTS_ID }}
-      "project:${{ env.SLUG }}:${{ github.ref_name }}"
-      '{"name":"...","slug":"...","origin":"https://...","branch":"...","commit":"...","status":"...","updatedAt":"..."}'
+    site-dir: artifacts/reports
+    pages-project: zheaisnsaabn-reports-essentials
+    registry: reports
+    slug: essentials
+    name: ZhEaIsNsAaBn.Essentials
+    version: ${{ needs.build.outputs.version }}
+    status: ${{ needs.build.outputs.status }}
+    legacy-key: 'true'
+    cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    cloudflare-account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    kv-namespace-id: ${{ vars.CLOUDFLARE_KV_REPORTS_ID }}
 ```
 
-(The exact register command lives in each repo's workflow; the value is built from
-that run's branch, commit, outcome and the deployment URL.)
+Most repos call it through the `publish-reports` / `publish-docs` reusable
+workflows instead (PUBLISHER.md); the keys, values and origins written are
+exactly the schema above either way.
 
 ## Documentations — KV namespace `DOCS`
 

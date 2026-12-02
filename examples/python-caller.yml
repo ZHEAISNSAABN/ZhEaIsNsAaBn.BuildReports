@@ -1,0 +1,170 @@
+# Example caller: a Python repo publishing BuildReports + Markdown docs
+# through the reusable publisher (docs/PUBLISHER.md). Copy into the repo's
+# CI workflow and adapt the build steps; keep every publisher pin a full SHA.
+name: CI
+
+on:
+  push:
+    branches: [ Dev, UAT, Prod ]
+  pull_request:
+    branches: [ Dev ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: [ self-hosted, home ]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      status: ${{ steps.status.outputs.status }}
+      version: ${{ steps.version.outputs.version }}
+      site: ${{ steps.site.outputs.site }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Test with coverage and Allure results
+        id: build
+        shell: bash
+        run: |
+          python3 -m pip install -r requirements-test.txt
+          mkdir -p artifacts
+          python3 -m pytest --cov=tools --cov-report=json:artifacts/coverage.json --alluredir=artifacts/allure-results 2>&1 | tee artifacts/unit-tests.txt
+
+      - name: Run status
+        id: status
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+        run: |
+          if [ "$BUILD_OUTCOME" = "success" ]; then echo "status=passed" >> "$GITHUB_OUTPUT"; else echo "status=failed" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Write reports manifest
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          VERSION: ${{ steps.version.outputs.version }}
+          STATUS: ${{ steps.status.outputs.status }}
+        run: |
+          cat > artifacts/manifest.json <<EOF
+          {"project": {"name": "ZhEaIsNsAaBn.SlopThreshold", "slug": "slopthreshold",
+                       "version": "$VERSION", "branch": "$BRANCH_NAME", "commit": "$COMMIT_SHA",
+                       "status": "$STATUS",
+                       "repoUrl": "https://github.com/ZHEAISNSAABN/ZhEaIsNsAaBn.SlopThreshold"},
+           "reports": [{"slug": "unit-tests", "title": "Unit tests",
+                        "status": "$([ "$STATUS" = passed ] && echo pass || echo fail)",
+                        "textFile": "unit-tests.txt"}],
+           "coverage": {"threshold": 80, "href": "coverage/"},
+           "badges": [{"slug": "version", "label": "version", "message": "v$VERSION", "status": "info"}]}
+          EOF
+
+      - name: Build reports site
+        id: reports
+        if: ${{ !cancelled() }}
+        uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/actions/build-reports@7c42468551d49c392b8b6669778e247597a3c6b2
+        with:
+          manifest: artifacts/manifest.json
+          out-dir: artifacts/reports
+          coverage-file: artifacts/coverage.json
+          allure-results-dir: artifacts/allure-results
+          allure-version: '2.46.2'
+          sonar-host-url: ${{ vars.SONAR_HOST_URL }}
+          sonar-project-key: ${{ vars.SONAR_PROJECT_KEY }}
+          sonar-token: ${{ secrets.SONAR_TOKEN }}
+          sonar-badge-token: ${{ secrets.SONAR_BADGE_TOKEN }}
+
+      - name: Build docs site
+        id: docs
+        if: ${{ !cancelled() }}
+        uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/actions/build-docs@7c42468551d49c392b8b6669778e247597a3c6b2
+        with:
+          mode: markdown
+          src: docs
+          out-dir: artifacts/docs
+          title: ZhEaIsNsAaBn.SlopThreshold
+          branch: ${{ github.ref_name }}
+          commit: ${{ github.sha }}
+          switcher-base: https://hassanragai.dev/Documentations/SlopThreshold
+
+      - name: Site built
+        id: site
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORTS_OUTCOME: ${{ steps.reports.outcome }}
+        run: |
+          if [ "$REPORTS_OUTCOME" = "success" ]; then echo "site=true" >> "$GITHUB_OUTPUT"; else echo "site=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Upload reports site
+        if: steps.site.outputs.site == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-site
+          path: artifacts/reports
+
+      - name: Upload docs site
+        if: steps.docs.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-site
+          path: artifacts/docs
+
+  publish-reports:
+    name: Publish reports
+    needs: build
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    permissions:
+      actions: read
+    uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/workflows/publish-reports.yml@7c42468551d49c392b8b6669778e247597a3c6b2
+    with:
+      site-present: ${{ needs.build.outputs.site }}
+      pages-project: zheaisnsaabn-reports-slopthreshold
+      slug: slopthreshold
+      name: ZhEaIsNsAaBn.SlopThreshold
+      version: ${{ needs.build.outputs.version }}
+      status: ${{ needs.build.outputs.status }}
+      legacy-key: 'true'
+      cloudflare-account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      kv-namespace-id: ${{ vars.CLOUDFLARE_KV_REPORTS_ID }}
+      runs-on-json: '["self-hosted","home"]'
+    secrets:
+      cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+  publish-docs:
+    name: Publish docs
+    needs: build
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    permissions:
+      actions: read
+    uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/workflows/publish-docs.yml@7c42468551d49c392b8b6669778e247597a3c6b2
+    with:
+      pages-project: zheaisnsaabn-docs-slopthreshold
+      registry: docs-pkg
+      slug: slopthreshold
+      name: ZhEaIsNsAaBn.SlopThreshold
+      package: SlopThreshold
+      version: ${{ needs.build.outputs.version }}
+      status: ${{ needs.build.outputs.status }}
+      cloudflare-account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      kv-namespace-id: ${{ vars.CLOUDFLARE_KV_DOCS_ID }}
+      runs-on-json: '["self-hosted","home"]'
+    secrets:
+      cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}

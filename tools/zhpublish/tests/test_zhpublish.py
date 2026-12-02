@@ -1,0 +1,247 @@
+"""Unit tests for zhpublish (badges, coverage, facts, docs, sonar, reports)."""
+import json
+import pathlib
+import shutil
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+from zhpublish import badges, coverage_parse, docsbuild, facts, reports, sonar  # noqa: E402
+
+FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures"
+
+
+class BadgeTests(unittest.TestCase):
+    def test_svg_and_json(self):
+        svg = badges.badge_svg("coverage", "88%", "pass")
+        self.assertIn("#2ea44f", svg)
+        self.assertIn("coverage: 88%", svg)
+        data = badges.badge_json("coverage", "88%", "fail")
+        self.assertEqual(data, {"schemaVersion": 1, "label": "coverage",
+                                "message": "88%", "color": "#cf222e"})
+
+    def test_write_badge_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            badges.write_badge(tmp, "gate", "gate", "passing", "pass")
+            self.assertTrue((pathlib.Path(tmp) / "gate.svg").exists())
+            written = json.loads((pathlib.Path(tmp) / "gate.json").read_text())
+            self.assertEqual(written["color"], "#2ea44f")
+
+
+class CoverageTests(unittest.TestCase):
+    def test_coveragepy_json(self):
+        self.assertEqual(coverage_parse.parse_coverage_percent(FIXTURES / "coverage-coveragepy.json"), 87.5)
+
+    def test_cobertura_xml(self):
+        self.assertEqual(coverage_parse.parse_coverage_percent(FIXTURES / "coverage-cobertura.xml"), 62.5)
+
+    def test_opencover_xml(self):
+        self.assertEqual(coverage_parse.parse_coverage_percent(FIXTURES / "coverage-opencover.xml"), 92.0)
+
+    def test_missing_file(self):
+        self.assertIsNone(coverage_parse.parse_coverage_percent(FIXTURES / "nope.json"))
+
+
+class FactsTests(unittest.TestCase):
+    def test_dashify(self):
+        self.assertEqual(facts.dashify("0.9.0"), "0-9-0")
+        self.assertEqual(facts.dashify("1.2.3"), "1-2-3")
+
+    def test_reports_dev_origin_and_legacy(self):
+        result = facts.compute_facts(
+            registry="reports", slug="essentials", pages_project="zheaisnsaabn-reports-essentials",
+            branch="Dev", version="0.9.0", status="passed", name="ZhEaIsNsAaBn.Essentials",
+            commit="abc123", legacy_key=True, updated_at="2026-12-02T00:00:00Z")
+        self.assertEqual(result["origin"], "https://zheaisnsaabn-reports-essentials.pages.dev")
+        self.assertEqual(result["branch-key"], "project:essentials:dev")
+        self.assertEqual(result["legacy-key"], "project:essentials")
+        self.assertEqual(result["version-branch"], "v-0-9-0")
+        self.assertEqual(result["has-version"], "false")
+        self.assertEqual(result["_branch_value"]["branch"], "Dev")
+        self.assertEqual(result["_legacy_value"], result["_branch_value"])
+
+    def test_reports_prod_version(self):
+        result = facts.compute_facts(
+            registry="reports", slug="essentials", pages_project="zheaisnsaabn-reports-essentials",
+            branch="Prod", version="0.9.0", status="passed", name="ZhEaIsNsAaBn.Essentials",
+            commit="abc123", legacy_key=True, updated_at="2026-12-02T00:00:00Z")
+        self.assertEqual(result["origin"], "https://prod.zheaisnsaabn-reports-essentials.pages.dev")
+        self.assertEqual(result["version-key"], "project:essentials:prod:0.9.0")
+        self.assertEqual(result["version-origin"], "https://v-0-9-0.zheaisnsaabn-reports-essentials.pages.dev")
+        self.assertEqual(result["legacy-key"], "")
+        self.assertEqual(result["_version_value"]["branch"], "Prod")
+        self.assertEqual(result["_version_value"]["origin"], result["version-origin"])
+
+    def test_docs_pkg(self):
+        result = facts.compute_facts(
+            registry="docs-pkg", slug="layerresponse", pages_project="zheaisnsaabn-docs-layerresponse",
+            branch="Prod", version="0.9.0", status="passed", name="ZhEaIsNsAaBn.LayerResponse",
+            package="LayerResponse", commit="abc123", updated_at="2026-12-02T00:00:00Z")
+        self.assertEqual(result["branch-key"], "docs:pkg:layerresponse:prod")
+        self.assertEqual(result["version-branch"], "v-layerresponse-0-9-0")
+        self.assertEqual(result["version-origin"],
+                         "https://v-layerresponse-0-9-0.zheaisnsaabn-docs-layerresponse.pages.dev")
+        self.assertEqual(result["_branch_value"]["package"], "LayerResponse")
+
+    def test_docs_hub_no_version(self):
+        result = facts.compute_facts(
+            registry="docs-hub", slug="docs", pages_project="zheaisnsaabn-docs",
+            branch="Prod", version="0.9.0", status="passed", name="Documentations",
+            commit="abc123", updated_at="2026-12-02T00:00:00Z")
+        self.assertEqual(result["branch-key"], "docs:prod")
+        self.assertEqual(result["has-version"], "false")
+        self.assertNotIn("package", result["_branch_value"])
+
+    def test_uat_origin(self):
+        result = facts.compute_facts(
+            registry="reports", slug="sample", pages_project="proj", branch="UAT",
+            version="1.0.0", status="failed", name="Sample", commit="abc123")
+        self.assertEqual(result["origin"], "https://uat.proj.pages.dev")
+        self.assertEqual(result["branch-key"], "project:sample:uat")
+
+
+class DocsTests(unittest.TestCase):
+    def test_rewrite_md_link(self):
+        self.assertEqual(docsbuild.rewrite_md_link("guide/page.md"), "guide/page.html")
+        self.assertEqual(docsbuild.rewrite_md_link("guide/page.md#sec"), "guide/page.html#sec")
+        self.assertEqual(docsbuild.rewrite_md_link("../index.md"), "../index.html")
+        self.assertEqual(docsbuild.rewrite_md_link("README.md"), "index.html")
+        self.assertEqual(docsbuild.rewrite_md_link("https://example.com/x.md"), "https://example.com/x.md")
+        self.assertEqual(docsbuild.rewrite_md_link("#anchor"), "#anchor")
+        self.assertEqual(docsbuild.rewrite_md_link("image.png"), "image.png")
+
+    def test_rtl_detection(self):
+        self.assertTrue(docsbuild.is_rtl("هذه صفحة عربية للاختبار"))
+        self.assertFalse(docsbuild.is_rtl("plain english text"))
+        self.assertFalse(docsbuild.is_rtl("12345"))
+
+    def test_alert_preprocess(self):
+        html_text, _ = docsbuild.render_markdown("> [!WARNING]\n> Careful **now**.\n")
+        self.assertIn('class="admonition warning"', html_text)
+        self.assertIn("<strong>now</strong>", html_text)
+
+    def test_toc_yml_parse(self):
+        nodes = docsbuild.parse_toc_yml((FIXTURES / "sample-docs" / "toc.yml").read_text())
+        self.assertEqual(nodes[0]["name"], "Home")
+        self.assertEqual(nodes[1]["items"][0]["href"], "guide/getting-started.md")
+
+    def test_build_docs_with_toc(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp) / "site"
+            docsbuild.build_docs(src_dir=FIXTURES / "sample-docs", out_dir=out,
+                                 title="Sample docs", branch="Dev", commit="abc1234def")
+            index = (out / "index.html").read_text()
+            self.assertIn('href="guide/getting-started.html"', index)
+            self.assertIn('class="admonition note"', index)
+            self.assertIn("codehilite", index)
+            search = json.loads((out / "search.json").read_text())
+            self.assertEqual(len(search), 4)
+            self.assertTrue(all(set(e) == {"title", "url", "headings", "text"} for e in search))
+            arabic = (out / "arabic.html").read_text()
+            self.assertIn('lang="ar" dir="rtl"', arabic)
+            self.assertIn("direction: ltr", arabic)
+            self.assertTrue((out / "search.html").exists())
+            self.assertTrue((out / "404.html").exists())
+
+    def test_frontmatter_order_nav(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp) / "src"
+            shutil.copytree(FIXTURES / "sample-docs", src)
+            (src / "toc.yml").unlink()
+            out = pathlib.Path(tmp) / "site"
+            docsbuild.build_docs(src_dir=src, out_dir=out, title="Sample docs",
+                                 branch="Dev", commit="abc1234def")
+            index = (out / "index.html").read_text()
+            self.assertLess(index.index("Advanced"), index.index("Getting started"))
+
+
+def _fixture_fetch(url, token):
+    if "qualitygates" in url:
+        return json.dumps({"projectStatus": {"status": "OK"}}).encode()
+    if "measures/component" in url:
+        return json.dumps({"component": {"analysisDate": "2026-12-02T10:00:00+0000", "measures": [
+            {"metric": "coverage", "value": "87.5"}, {"metric": "bugs", "value": "0"},
+            {"metric": "vulnerabilities", "value": "0"}, {"metric": "code_smells", "value": "3"},
+            {"metric": "security_hotspots", "value": "0"},
+            {"metric": "duplicated_lines_density", "value": "1.2"}, {"metric": "ncloc", "value": "1234"},
+            {"metric": "reliability_rating", "value": "1.0"}, {"metric": "security_rating", "value": "1.0"},
+            {"metric": "sqale_rating", "value": "2.0"}]}}).encode()
+    return b"<svg>badge</svg>"
+
+
+class SonarTests(unittest.TestCase):
+    def test_rating_letter(self):
+        self.assertEqual(sonar.rating_letter("1.0"), "A")
+        self.assertEqual(sonar.rating_letter("5.0"), "E")
+        self.assertEqual(sonar.rating_letter("x"), "?")
+
+    def test_fetch_and_render(self):
+        fetched = sonar.fetch_sonar(host_url="https://sonar.example", project_key="proj",
+                                    branch="Dev", token="t", fetch=_fixture_fetch)
+        self.assertEqual(fetched["gate"], "OK")
+        self.assertEqual(fetched["measures"]["coverage"], "87.5")
+        summary = {"gate": "OK", "branch": "Dev", "commit": "abc1234def",
+                   "analysedAt": fetched["analysedAt"], "measures": fetched["measures"],
+                   "badges": fetched["badges"]}
+        html_text = sonar.render_sonar_index(summary, project_name="Sample")
+        self.assertIn("pill pass", html_text)
+        self.assertIn("1.0 (A)", html_text)
+        self.assertIn("2.0 (B)", html_text)
+        self.assertNotIn("sonar.example", html_text)
+
+    def test_write_site_skip_without_token(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            status, gate = sonar.write_sonar_site(
+                tmp, project={"name": "Sample", "branch": "Dev", "commit": "abc"}, env={})
+            self.assertEqual((status, gate), ("skip", "SKIP"))
+            badge = json.loads((pathlib.Path(tmp) / "badges" / "sonar.json").read_text())
+            self.assertEqual(badge["message"], "not configured")
+
+    def test_write_site_fetch_failure_is_visible_fail(self):
+        def boom(url, token):
+            raise RuntimeError("connection refused")
+        with tempfile.TemporaryDirectory() as tmp:
+            status, gate = sonar.write_sonar_site(
+                tmp, project={"name": "Sample", "branch": "Dev", "commit": "abc"},
+                fetch=boom, env={"SONAR_TOKEN": "secret-token", "SONAR_HOST_URL": "https://sonar.example",
+                                 "SONAR_PROJECT_KEY": "proj"})
+            self.assertEqual((status, gate), ("fail", "FAIL"))
+            page_text = (pathlib.Path(tmp) / "sonar" / "index.html").read_text()
+            self.assertIn("could not be fetched", page_text)
+            self.assertNotIn("secret-token", page_text)
+
+
+class ReportsTests(unittest.TestCase):
+    def test_build_reports(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp) / "site"
+            result = reports.build_reports(
+                manifest_path=FIXTURES / "sample-manifest.json", out_dir=out,
+                coverage_file=FIXTURES / "coverage-coveragepy.json", env={})
+            self.assertEqual(result["coverage-percent"], "87.5")
+            self.assertEqual(result["sonar-gate"], "SKIP")
+            index = (out / "index.html").read_text()
+            self.assertIn("ZhEaIsNsAaBn.Sample", index)
+            self.assertIn("https://hassanragai.dev/BuildReports/sample/dev/", index)
+            self.assertIn("All versions", index)
+            self.assertIn('pill pass', index)
+            self.assertIn('pill fail', index)
+            self.assertIn("87.5%", index)
+            self.assertIn("badges/gate.svg", index)
+            self.assertTrue((out / "badges" / "coverage.json").exists())
+            self.assertTrue((out / "404.html").exists())
+            lint = (out / "lint" / "index.html").read_text()
+            self.assertIn("&lt;b&gt;not html&lt;/b&gt;", lint)
+            gate = json.loads((out / "badges" / "gate.json").read_text())
+            self.assertEqual(gate["message"], "passing")
+
+    def test_overall_status_from_reports(self):
+        self.assertEqual(reports.overall_status({}, [{"status": "fail"}]), "fail")
+        self.assertEqual(reports.overall_status({"status": "failed"}, []), "fail")
+        self.assertEqual(reports.overall_status({}, [{"status": "pass"}]), "pass")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,3 @@
+# zhpublish runtime dependencies (SG-DEP-01 licences BSD; SG-DEP-04 evidence checked 2026-12-02 on PyPI: current stable releases).
+Markdown==3.11.4  # BSD-3-Clause; Python-Markdown, latest stable 2026-12-02
+Pygments==2.21.0  # BSD-2-Clause; syntax highlighting for codehilite, latest stable 2026-12-02
