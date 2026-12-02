@@ -120,7 +120,25 @@ def render_markdown(text):
         "codehilite": {"guess_lang": False, "css_class": "codehilite"},
     })
     html_text = md.convert(preprocess_alerts(text))
-    return rewrite_links_in_html(html_text), getattr(md, "toc_tokens", [])
+    return enhance_html(rewrite_links_in_html(html_text)), getattr(md, "toc_tokens", [])
+
+
+def enhance_html(html_text):
+    """Responsive/accessible post-processing of rendered Markdown.
+
+    Tables get a keyboard-scrollable wrapper (sticky headers come from
+    the theme CSS) and scoped header cells; images load lazily.
+    """
+    html_text = re.sub(r"<thead>(.*?)</thead>",
+                       lambda m: "<thead>" + m.group(1).replace("<th>", '<th scope="col">') + "</thead>",
+                       html_text, flags=re.S)
+    html_text = html_text.replace(
+        "<table>",
+        '<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>')
+    html_text = html_text.replace("</table>", "</table></div>")
+    html_text = re.sub(r'<img(?![^>]*\bloading=)([^>]*?)>',
+                       r'<img loading="lazy" decoding="async"\1>', html_text)
+    return html_text
 
 
 def strip_tags(html_text):
@@ -146,7 +164,7 @@ def toc_html(tokens):
     walk(tokens, 1)
     if not items:
         return ""
-    return '<aside class="toc"><strong>In this article</strong><ul>' + "".join(items) + "</ul></aside>"
+    return '<nav class="toc" aria-label="On this page"><strong>In this article</strong><ul>' + "".join(items) + "</ul></nav>"
 
 
 def parse_toc_yml(text):
@@ -244,7 +262,7 @@ def render_nav(nodes, current_rel, root_prefix):
                     full = href
                 else:
                     full = root_prefix + href
-                active = ' class="active"' if href == current_rel else ""
+                active = ' class="active" aria-current="page"' if href == current_rel else ""
                 parts.append(f'<li><a href="{html.escape(full)}"{active}>{html.escape(node["name"])}</a>')
             else:
                 parts.append(f'<li><span>{html.escape(node["name"])}</span>')
@@ -252,7 +270,7 @@ def render_nav(nodes, current_rel, root_prefix):
                 parts.append("<ul>" + render(node["items"]) + "</ul>")
             parts.append("</li>")
         return "".join(parts)
-    return f'<nav class="sidebar"><ul>{render(nodes)}</ul></nav>'
+    return f'<nav class="sidebar" aria-label="Documentation"><ul>{render(nodes)}</ul></nav>'
 
 
 def build_docs(*, src_dir, out_dir, title, branch, commit, toc_path=None,
@@ -356,10 +374,11 @@ def build_docs(*, src_dir, out_dir, title, branch, commit, toc_path=None,
     (out / "search.json").write_text(json.dumps(search_entries, ensure_ascii=False), encoding="utf-8")
     search_body = f"""{brand_header("Documentations")}
     <h1>Search — {html.escape(title)}</h1>
-    <p><input class="search" id="q" type="search" placeholder="Search the documentation" autofocus></p>
+    <search><p><label class="visually-hidden" for="q">Search the documentation</label><input class="search" id="q" type="search" placeholder="Search the documentation" autocomplete="off" autofocus></p></search>
     <ul class="cards" id="results"></ul>
     <script>
     var entries = [];
+    function esc(s) {{ return String(s).replace(/[&<>"']/g, function (c) {{ return {{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]; }}); }}
     fetch('search.json').then(function(r) {{ return r.json(); }}).then(function(data) {{ entries = data; render(''); }});
     function render(q) {{
       q = q.trim().toLowerCase();
@@ -367,7 +386,7 @@ def build_docs(*, src_dir, out_dir, title, branch, commit, toc_path=None,
         return !q || (e.title + ' ' + e.headings.join(' ') + ' ' + e.text).toLowerCase().indexOf(q) !== -1;
       }});
       document.getElementById('results').innerHTML = hits.map(function(e) {{
-        return '<li><a class="card" href="' + e.url + '"><strong>' + e.title + '</strong><span class="summary">' + e.headings.join(' · ') + '</span></a></li>';
+        return '<li><a class="card" href="' + esc(e.url) + '"><strong>' + esc(e.title) + '</strong><span class="summary">' + esc(e.headings.join(' · ')) + '</span></a></li>';
       }}).join('') || '<li><div class="card">No matches.</div></li>';
     }}
     document.getElementById('q').addEventListener('input', function(ev) {{ render(ev.target.value); }});

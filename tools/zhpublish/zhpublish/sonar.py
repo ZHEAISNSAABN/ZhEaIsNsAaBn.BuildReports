@@ -122,7 +122,7 @@ def render_sonar_index(summary, *, project_name, sonar_server_url=None, error=No
     <h1>SonarQube — {html.escape(project_name)}</h1>
     <p>Quality gate {pill(gate_status(gate), gate)} <span class="meta">branch {html.escape(str(summary.get("branch", "")))} · commit {html.escape(str(summary.get("commit", ""))[:10])} · analysed {html.escape(str(summary.get("analysedAt", "")))}</span></p>
     <p class="badges">{badge_imgs}</p>
-    <table><tr><th>Measure</th><th>Value</th></tr>{''.join(rows)}</table>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="SonarQube measures"><table><caption class="visually-hidden">SonarQube measures</caption><thead><tr><th scope="col">Measure</th><th scope="col">Value</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>
     <p class="meta">Static copy of the SonarQube analysis for this commit, published with the build reports.{server_link}</p>"""
     return page(f"SonarQube — {project_name}", body)
 
