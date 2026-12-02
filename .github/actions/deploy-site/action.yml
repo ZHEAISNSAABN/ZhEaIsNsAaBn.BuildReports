@@ -81,6 +81,14 @@ runs:
       with:
         python-version: '3.12'
 
+    - name: Install zhpublish dependencies
+      shell: bash
+      env:
+        TOOL_DIR: ${{ github.action_path }}/../../../tools/zhpublish
+      run: |
+        PY="$(command -v python3 || command -v python)"
+        "$PY" -m pip install -r "$TOOL_DIR/requirements.txt"
+
     - name: Compute registry facts
       id: facts
       shell: bash
