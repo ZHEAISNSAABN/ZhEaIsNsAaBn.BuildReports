@@ -85,7 +85,7 @@ jobs:
       - name: Build reports site
         id: reports
         if: ${{ !cancelled() }}
-        uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/actions/build-reports@3885c312c49f9f0fb1908336cdef3898ecaaba42
+        uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/actions/build-reports@208cae7a163bf3c6a271d77c7f7af42bee7b0106
         with:
           manifest: artifacts/manifest.json
           out-dir: artifacts/reports
@@ -99,7 +99,7 @@ jobs:
       - name: Build docs site
         id: docs
         if: ${{ !cancelled() }}
-        uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/actions/build-docs@3885c312c49f9f0fb1908336cdef3898ecaaba42
+        uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/actions/build-docs@208cae7a163bf3c6a271d77c7f7af42bee7b0106
         with:
           mode: docfx
           out-dir: _site
@@ -134,7 +134,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     permissions:
       actions: read
-    uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/workflows/publish-reports.yml@3885c312c49f9f0fb1908336cdef3898ecaaba42
+    uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/workflows/publish-reports.yml@208cae7a163bf3c6a271d77c7f7af42bee7b0106
     with:
       site-present: ${{ needs.build.outputs.site }}
       pages-project: zheaisnsaabn-reports-essentials
@@ -155,7 +155,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     permissions:
       actions: read
-    uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/workflows/publish-docs.yml@3885c312c49f9f0fb1908336cdef3898ecaaba42
+    uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/workflows/publish-docs.yml@208cae7a163bf3c6a271d77c7f7af42bee7b0106
     with:
       pages-project: zheaisnsaabn-docs-layerresponse
       registry: docs-pkg
