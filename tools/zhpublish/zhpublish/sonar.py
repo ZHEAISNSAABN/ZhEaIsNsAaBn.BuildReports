@@ -150,7 +150,7 @@ def write_sonar_site(out_dir, *, project, fetch=None, env=None):
         (sonar_dir / "summary.json").write_text(json.dumps(
             {"gate": "SKIP", "branch": project.get("branch", ""), "commit": project.get("commit", ""),
              "analysedAt": "", "measures": {}}), encoding="utf-8")
-        return "skip", "SKIP"
+        return "skip", "SKIP", []
 
     host_url = env.get("SONAR_HOST_URL") or ""
     project_key = env.get("SONAR_PROJECT_KEY") or ""
@@ -168,7 +168,7 @@ def write_sonar_site(out_dir, *, project, fetch=None, env=None):
         (sonar_dir / "summary.json").write_text(json.dumps(
             {"gate": "FAIL", "branch": project.get("branch", ""), "commit": project.get("commit", ""),
              "analysedAt": "", "measures": {}, "error": error}), encoding="utf-8")
-        return "fail", "FAIL"
+        return "fail", "FAIL", []
 
     summary = {
         "gate": fetched["gate"],
@@ -180,8 +180,13 @@ def write_sonar_site(out_dir, *, project, fetch=None, env=None):
     }
     (sonar_dir / "summary.json").write_text(json.dumps(
         {k: v for k, v in summary.items() if k != "badges"}), encoding="utf-8")
+    badge_slugs = []
     for metric, svg in fetched["badges"].items():
         (sonar_dir / f"{metric}.svg").write_text(svg, encoding="utf-8")
+        # The landing badge row carries the same SonarQube measure badges
+        # the sonar page shows (quality gate, bugs, vulnerabilities, ...).
+        (badges_dir / f"sonar-{metric}.svg").write_text(svg, encoding="utf-8")
+        badge_slugs.append(f"sonar-{metric}")
     status = gate_status(fetched["gate"])
     message = {"pass": "passing", "fail": "failing"}.get(status, str(fetched["gate"]).lower())
     badges_mod.write_badge(badges_dir, "sonar", "SonarQube", message, status)
@@ -189,4 +194,4 @@ def write_sonar_site(out_dir, *, project, fetch=None, env=None):
         render_sonar_index(summary, project_name=project_name,
                            sonar_server_url=project.get("sonarServerUrl")),
         encoding="utf-8")
-    return status, str(fetched["gate"])
+    return status, str(fetched["gate"]), badge_slugs

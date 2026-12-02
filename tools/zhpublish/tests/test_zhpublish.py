@@ -22,6 +22,21 @@ class BadgeTests(unittest.TestCase):
         self.assertEqual(data, {"schemaVersion": 1, "label": "coverage",
                                 "message": "88%", "color": "#cf222e"})
 
+    def test_brand_icon_and_status_glyphs(self):
+        svg = badges.badge_svg("SlopThreshold", "260 rules", "info", icon="brand")
+        self.assertIn("zh-sunset", svg)
+        self.assertIn("#FBBF24", svg)
+        self.assertIn("#FB7185", svg)
+        plain = badges.badge_svg("SlopThreshold", "260 rules", "info")
+        self.assertNotIn("zh-sunset", plain)
+        passing = badges.badge_svg("gate", "passing", "pass")
+        self.assertIn("M1.5 5.5", passing)  # check glyph
+        failing = badges.badge_svg("gate", "failing", "fail")
+        self.assertIn("M2 2 L8 8", failing)  # cross glyph
+        info = badges.badge_svg("version", "v2.1.0", "info")
+        self.assertNotIn("M1.5 5.5", info)
+        self.assertNotIn("M2 2 L8 8", info)
+
     def test_write_badge_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             badges.write_badge(tmp, "gate", "gate", "passing", "pass")
@@ -210,7 +225,7 @@ class SonarTests(unittest.TestCase):
 
     def test_write_site_skip_without_token(self):
         with tempfile.TemporaryDirectory() as tmp:
-            status, gate = sonar.write_sonar_site(
+            status, gate, slugs = sonar.write_sonar_site(
                 tmp, project={"name": "Sample", "branch": "Dev", "commit": "abc"}, env={})
             self.assertEqual((status, gate), ("skip", "SKIP"))
             badge = json.loads((pathlib.Path(tmp) / "badges" / "sonar.json").read_text())
@@ -220,7 +235,7 @@ class SonarTests(unittest.TestCase):
         def boom(url, token):
             raise RuntimeError("connection refused")
         with tempfile.TemporaryDirectory() as tmp:
-            status, gate = sonar.write_sonar_site(
+            status, gate, slugs = sonar.write_sonar_site(
                 tmp, project={"name": "Sample", "branch": "Dev", "commit": "abc"},
                 fetch=boom, env={"SONAR_TOKEN": "secret-token", "SONAR_HOST_URL": "https://sonar.example",
                                  "SONAR_PROJECT_KEY": "proj"})
@@ -231,6 +246,31 @@ class SonarTests(unittest.TestCase):
 
 
 class ReportsTests(unittest.TestCase):
+    def test_sonar_measure_badges_join_the_landing_row(self):
+        fake = {"gate": "OK", "measures": {"coverage": "91.0"},
+                "analysedAt": "2026-12-02T00:00:00Z",
+                "badges": {"alert_status": "<svg>gate</svg>", "bugs": "<svg>bugs</svg>"}}
+
+        def fake_fetch(**kwargs):
+            return fake
+
+        original = sonar.fetch_sonar
+        sonar.fetch_sonar = fake_fetch
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                out = pathlib.Path(tmp) / "site"
+                reports.build_reports(
+                    manifest_path=FIXTURES / "sample-manifest.json", out_dir=out,
+                    env={"SONAR_TOKEN": "t", "SONAR_HOST_URL": "https://sonar.example",
+                         "SONAR_PROJECT_KEY": "k"})
+                landing = (out / "index.html").read_text(encoding="utf-8")
+                self.assertIn("badges/sonar-alert_status.svg", landing)
+                self.assertIn("badges/sonar-bugs.svg", landing)
+                self.assertEqual((out / "badges" / "sonar-bugs.svg").read_text(encoding="utf-8"),
+                                 "<svg>bugs</svg>")
+        finally:
+            sonar.fetch_sonar = original
+
     def test_build_reports(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = pathlib.Path(tmp) / "site"

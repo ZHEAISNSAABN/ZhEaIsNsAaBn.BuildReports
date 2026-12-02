@@ -150,7 +150,7 @@ def build_reports(*, manifest_path, out_dir, coverage_dir=None, coverage_file=No
             _copy_dir(extra_path, out / extra_slug)
 
     # Sonar static summary (SKIP without a token, visible FAIL on fetch error).
-    sonar_status, sonar_gate = sonar_mod.write_sonar_site(
+    sonar_status, sonar_gate, sonar_badge_slugs = sonar_mod.write_sonar_site(
         out, project={**project, "branch": branch, "commit": commit},
         fetch=sonar_fetch, env=env)
 
@@ -163,9 +163,11 @@ def build_reports(*, manifest_path, out_dir, coverage_dir=None, coverage_file=No
                                "pass" if percent >= threshold else "fail")
         badge_slugs.append("coverage")
     badge_slugs.append("sonar")
+    badge_slugs.extend(sonar_badge_slugs)
     for badge in extra_badges:
         badges_mod.write_badge(badges_dir, badge["slug"], badge.get("label", badge["slug"]),
-                               badge.get("message", ""), normalize_status(badge.get("status")))
+                               badge.get("message", ""), normalize_status(badge.get("status")),
+                               icon=badge.get("icon"))
         badge_slugs.append(badge["slug"])
 
     # Cards.
