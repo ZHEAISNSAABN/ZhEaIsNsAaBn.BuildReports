@@ -237,6 +237,24 @@ class ReportsTests(unittest.TestCase):
             gate = json.loads((out / "badges" / "gate.json").read_text())
             self.assertEqual(gate["message"], "passing")
 
+    def test_md_report_renders_html(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            (tmp / "metrics.md").write_text((FIXTURES / "metrics.md").read_text())
+            manifest = {"project": {"name": "ZhEaIsNsAaBn.Sample", "slug": "sample",
+                                    "branch": "Dev", "commit": "abc1234", "status": "passed"},
+                        "reports": [{"slug": "metrics", "title": "Metrics", "status": "pass",
+                                     "mdFile": "metrics.md"}]}
+            mpath = tmp / "manifest.json"
+            mpath.write_text(json.dumps(manifest))
+            out = tmp / "site"
+            reports.build_reports(manifest_path=mpath, out_dir=out, env={})
+            page_html = (out / "metrics" / "index.html").read_text()
+            self.assertIn("<table>", page_html)
+            self.assertIn("S3776", page_html)
+            self.assertIn('href="guide.html"', page_html)
+            self.assertNotIn("<pre>", page_html)
+
     def test_overall_status_from_reports(self):
         self.assertEqual(reports.overall_status({}, [{"status": "fail"}]), "fail")
         self.assertEqual(reports.overall_status({"status": "failed"}, []), "fail")
