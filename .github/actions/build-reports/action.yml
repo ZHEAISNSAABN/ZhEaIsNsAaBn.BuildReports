@@ -1,0 +1,114 @@
+name: Build BuildReports site
+description: >-
+  Builds the Sunset BuildReports site with zhpublish from a JSON manifest:
+  report cards and badges, coverage, a static SonarQube summary (when a token
+  is provided) and an optional Allure report. See docs/PUBLISHER.md in
+  ZhEaIsNsAaBn.BuildReports for the manifest schema.
+inputs:
+  manifest:
+    description: Path to the reports manifest JSON (schema v1)
+    required: true
+  out-dir:
+    description: Directory the site is written to
+    required: true
+  coverage-dir:
+    description: Pre-built coverage HTML directory to copy to coverage/
+    required: false
+    default: ''
+  coverage-file:
+    description: Coverage file to parse the percent from (coverage.py JSON, Cobertura or OpenCover XML)
+    required: false
+    default: ''
+  allure-dir:
+    description: Pre-generated Allure report directory to copy to allure/
+    required: false
+    default: ''
+  allure-results-dir:
+    description: Allure results directory to generate the report from (needs allure-version)
+    required: false
+    default: ''
+  allure-version:
+    description: Allure CLI version for generation (checksum-verified download)
+    required: false
+    default: ''
+  allure-sha256:
+    description: Expected SHA-256 of the Allure tarball (defaults to the pinned digest for the default version)
+    required: false
+    default: ''
+  extra-dirs:
+    description: Extra directories to copy, one slug=dir per line
+    required: false
+    default: ''
+  sonar-host-url:
+    description: SonarQube host URL (vars.SONAR_HOST_URL)
+    required: false
+    default: ''
+  sonar-project-key:
+    description: SonarQube project key (vars.SONAR_PROJECT_KEY)
+    required: false
+    default: ''
+  sonar-token:
+    description: SonarQube token (secrets.SONAR_TOKEN); empty renders a SKIP Sonar card
+    required: false
+    default: ''
+  sonar-badge-token:
+    description: SonarQube badge token (secrets.SONAR_BADGE_TOKEN); falls back to sonar-token
+    required: false
+    default: ''
+outputs:
+  site-dir:
+    description: Directory the site was written to
+    value: ${{ inputs.out-dir }}
+  coverage-percent:
+    description: Coverage percent (empty when unknown)
+    value: ${{ steps.build.outputs.coverage-percent }}
+  sonar-gate:
+    description: SonarQube quality gate (OK, ERROR, WARN, SKIP or FAIL)
+    value: ${{ steps.build.outputs.sonar-gate }}
+runs:
+  using: composite
+  steps:
+    - name: Setup Python
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      with:
+        python-version: '3.12'
+
+    - name: Install zhpublish dependencies
+      shell: bash
+      env:
+        TOOL_DIR: ${{ github.action_path }}/../../../tools/zhpublish
+      run: |
+        PY="$(command -v python3 || command -v python)"
+        "$PY" -m pip install -r "$TOOL_DIR/requirements.txt"
+
+    - name: Build reports site
+      id: build
+      shell: bash
+      env:
+        TOOL_DIR: ${{ github.action_path }}/../../../tools/zhpublish
+        MANIFEST: ${{ inputs.manifest }}
+        OUT_DIR: ${{ inputs.out-dir }}
+        COVERAGE_DIR: ${{ inputs.coverage-dir }}
+        COVERAGE_FILE: ${{ inputs.coverage-file }}
+        ALLURE_DIR: ${{ inputs.allure-dir }}
+        ALLURE_RESULTS_DIR: ${{ inputs.allure-results-dir }}
+        ALLURE_VERSION: ${{ inputs.allure-version }}
+        ALLURE_SHA256: ${{ inputs.allure-sha256 }}
+        EXTRA_DIRS: ${{ inputs.extra-dirs }}
+        SONAR_HOST_URL: ${{ inputs.sonar-host-url }}
+        SONAR_PROJECT_KEY: ${{ inputs.sonar-project-key }}
+        SONAR_TOKEN: ${{ inputs.sonar-token }}
+        SONAR_BADGE_TOKEN: ${{ inputs.sonar-badge-token }}
+      run: |
+        PY="$(command -v python3 || command -v python)"
+        args=(reports --manifest "$MANIFEST" --out "$OUT_DIR")
+        [ -n "$COVERAGE_DIR" ] && args+=(--coverage-dir "$COVERAGE_DIR")
+        [ -n "$COVERAGE_FILE" ] && args+=(--coverage-file "$COVERAGE_FILE")
+        [ -n "$ALLURE_DIR" ] && args+=(--allure-dir "$ALLURE_DIR")
+        [ -n "$ALLURE_RESULTS_DIR" ] && args+=(--allure-results-dir "$ALLURE_RESULTS_DIR")
+        [ -n "$ALLURE_VERSION" ] && args+=(--allure-version "$ALLURE_VERSION")
+        [ -n "$ALLURE_SHA256" ] && args+=(--allure-sha256 "$ALLURE_SHA256")
+        while IFS= read -r line; do
+          [ -n "$line" ] && args+=(--extra-dir "$line")
+        done <<< "$EXTRA_DIRS"
+        PYTHONPATH="$TOOL_DIR" "$PY" -m zhpublish "${args[@]}"

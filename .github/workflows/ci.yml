@@ -1,7 +1,9 @@
-# ZhEaIsNsAaBn.BuildReports CI — validates both Workers, deploys them on Dev.
+# ZhEaIsNsAaBn.BuildReports CI — validates both Workers and the reusable
+# publisher (tools/zhpublish + composite actions), deploys the Workers on Dev.
 # The Workers are the shared shell for hassanragai.dev/BuildReports and
 # /Documentations: they hold no report or docs content, only the index/proxy and the
-# KV registry routing. Each repo publishes its own data (see docs/REGISTRY.md).
+# KV registry routing. Each repo publishes its own data (see docs/REGISTRY.md),
+# using the publisher in this repo (see docs/PUBLISHER.md).
 name: CI
 
 on:
@@ -20,17 +22,17 @@ permissions:
 
 jobs:
   validate:
-    name: Validate Workers
+    name: Validate Workers and publisher
     runs-on: [ self-hosted, home ]
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
 
       - name: Setup Node
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
 
@@ -38,6 +40,103 @@ jobs:
       # bare slug → Prod, branches, and Prod versions before they ever deploy.
       - name: Test Workers
         run: npm test
+
+      - name: Setup Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+
+      - name: Install zhpublish dependencies
+        shell: bash
+        run: |
+          PY="$(command -v python3 || command -v python)"
+          "$PY" -m pip install -r tools/zhpublish/requirements.txt
+
+      - name: Test zhpublish
+        shell: bash
+        run: |
+          PY="$(command -v python3 || command -v python)"
+          "$PY" -m unittest discover -s tools/zhpublish/tests -v
+
+      # Sample reports build: index, badges and the Sonar SKIP page must render.
+      - name: Sample reports build
+        shell: bash
+        run: |
+          PY="$(command -v python3 || command -v python)"
+          PYTHONPATH=tools/zhpublish "$PY" -m zhpublish reports \
+            --manifest tools/zhpublish/tests/fixtures/sample-manifest.json \
+            --out artifacts/sample-reports \
+            --coverage-file tools/zhpublish/tests/fixtures/coverage-coveragepy.json
+          grep -q "ZhEaIsNsAaBn.Sample" artifacts/sample-reports/index.html
+          grep -q "badges/gate.svg" artifacts/sample-reports/index.html
+          test -f artifacts/sample-reports/badges/gate.svg
+          test -f artifacts/sample-reports/badges/coverage.json
+          grep -q "not configured" artifacts/sample-reports/sonar/index.html
+          grep -q "87.5%" artifacts/sample-reports/index.html
+
+      # Sample docs build: index, search index, rewritten links and the RTL page.
+      - name: Sample docs build
+        shell: bash
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          PY="$(command -v python3 || command -v python)"
+          PYTHONPATH=tools/zhpublish "$PY" -m zhpublish docs \
+            --src tools/zhpublish/tests/fixtures/sample-docs \
+            --out artifacts/sample-docs \
+            --title "Sample docs" --branch Dev --commit "$COMMIT_SHA"
+          test -f artifacts/sample-docs/index.html
+          test -f artifacts/sample-docs/search.json
+          grep -q 'href="guide/getting-started.html"' artifacts/sample-docs/index.html
+          grep -q 'lang="ar" dir="rtl"' artifacts/sample-docs/arabic.html
+
+      # Dogfood: this repo's own docs must render through zhpublish docs.
+      - name: Build publisher docs
+        shell: bash
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          PY="$(command -v python3 || command -v python)"
+          PYTHONPATH=tools/zhpublish "$PY" -m zhpublish docs \
+            --src docs --out artifacts/docs-site \
+            --title "ZhEaIsNsAaBn.BuildReports" --branch "$BRANCH_NAME" --commit "$COMMIT_SHA"
+          test -f artifacts/docs-site/PUBLISHER.html
+          test -f artifacts/docs-site/REGISTRY.html
+
+      - name: Upload docs site
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-site
+          path: artifacts/docs-site
+
+  # The deploy-site composite action in dry-run mode: facts and KV JSON are
+  # computed and printed, Wrangler never runs.
+  sample-deploy:
+    name: Sample deploy (dry run)
+    runs-on: [ self-hosted, home ]
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - name: Deploy site (dry run)
+        uses: ./.github/actions/deploy-site
+        with:
+          site-dir: artifacts/sample-reports
+          site-present: 'false'
+          pages-project: zheaisnsaabn-reports-sample
+          registry: reports
+          slug: sample
+          name: ZhEaIsNsAaBn.Sample
+          version: 1.2.3
+          status: passed
+          legacy-key: 'true'
+          dry-run: 'true'
 
   deploy:
     name: Deploy Workers
@@ -52,7 +151,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
 

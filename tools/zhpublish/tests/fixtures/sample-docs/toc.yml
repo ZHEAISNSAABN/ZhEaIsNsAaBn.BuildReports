@@ -1,0 +1,10 @@
+- name: Home
+  href: index.md
+- name: Guide
+  items:
+    - name: Getting started
+      href: guide/getting-started.md
+    - name: Advanced
+      href: guide/advanced.md
+- name: Arabic
+  href: arabic.md

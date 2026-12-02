@@ -1,0 +1,196 @@
+name: Deploy site and register in KV
+description: >-
+  Deploys a built site to the repo's own Cloudflare Pages project (branch
+  deployment plus the Prod version snapshot) and registers it in the
+  BuildReports/Documentations KV registry (docs/REGISTRY.md). With dry-run
+  true it only computes and prints the registry facts. See docs/PUBLISHER.md
+  in ZhEaIsNsAaBn.BuildReports.
+inputs:
+  site-dir:
+    description: Directory with the built site
+    required: true
+  site-present:
+    description: Whether a site was built (false registers the run without deploying)
+    required: false
+    default: 'true'
+  pages-project:
+    description: Cloudflare Pages project name
+    required: true
+  registry:
+    description: reports, docs-pkg or docs-hub
+    required: true
+  slug:
+    description: Registry slug (reports slug or package short name, lowercased)
+    required: true
+  name:
+    description: Project display name (reports value name)
+    required: true
+  package:
+    description: Package display name (docs-pkg only)
+    required: false
+    default: ''
+  version:
+    description: Package version this run ships (Prod version snapshots)
+    required: true
+  status:
+    description: passed or failed (the run outcome registered in KV)
+    required: true
+  branch:
+    description: Branch name (defaults to the run branch)
+    required: false
+    default: ''
+  commit:
+    description: Commit SHA (defaults to the run SHA)
+    required: false
+    default: ''
+  legacy-key:
+    description: Also write the legacy bare reports key on Dev runs
+    required: false
+    default: 'false'
+  dry-run:
+    description: Print facts and KV JSON, skip Wrangler, succeed
+    required: false
+    default: 'false'
+  cloudflare-api-token:
+    description: Cloudflare API token (secrets.CLOUDFLARE_API_TOKEN)
+    required: false
+    default: ''
+  cloudflare-account-id:
+    description: Cloudflare account ID (vars.CLOUDFLARE_ACCOUNT_ID)
+    required: false
+    default: ''
+  kv-namespace-id:
+    description: KV namespace ID (REPORTS or DOCS)
+    required: false
+    default: ''
+outputs:
+  origin:
+    description: Pages origin URL for this branch
+    value: ${{ steps.facts.outputs.origin }}
+  version-origin:
+    description: Pages origin URL for the Prod version snapshot
+    value: ${{ steps.facts.outputs.version-origin }}
+  branch-key:
+    description: KV key written for this branch
+    value: ${{ steps.facts.outputs.branch-key }}
+runs:
+  using: composite
+  steps:
+    - name: Setup Python
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      with:
+        python-version: '3.12'
+
+    - name: Install zhpublish dependencies
+      shell: bash
+      env:
+        TOOL_DIR: ${{ github.action_path }}/../../../tools/zhpublish
+      run: |
+        PY="$(command -v python3 || command -v python)"
+        "$PY" -m pip install -r "$TOOL_DIR/requirements.txt"
+
+    - name: Compute registry facts
+      id: facts
+      shell: bash
+      env:
+        TOOL_DIR: ${{ github.action_path }}/../../../tools/zhpublish
+        REGISTRY: ${{ inputs.registry }}
+        SLUG: ${{ inputs.slug }}
+        PAGES_PROJECT: ${{ inputs.pages-project }}
+        BRANCH: ${{ inputs.branch }}
+        VERSION: ${{ inputs.version }}
+        STATUS: ${{ inputs.status }}
+        NAME: ${{ inputs.name }}
+        PACKAGE: ${{ inputs.package }}
+        COMMIT: ${{ inputs.commit }}
+        LEGACY_KEY: ${{ inputs.legacy-key }}
+      run: |
+        PY="$(command -v python3 || command -v python)"
+        [ -z "$BRANCH" ] && BRANCH="$GITHUB_REF_NAME"
+        [ -z "$COMMIT" ] && COMMIT="$GITHUB_SHA"
+        FACTS_DIR="${RUNNER_TEMP:-/tmp}/zhpublish-facts"
+        args=(facts --registry "$REGISTRY" --slug "$SLUG" --pages-project "$PAGES_PROJECT" --branch "$BRANCH" --version "$VERSION" --status "$STATUS" --name "$NAME" --commit "$COMMIT" --out-dir "$FACTS_DIR")
+        [ -n "$PACKAGE" ] && args+=(--package "$PACKAGE")
+        [ "$LEGACY_KEY" = "true" ] && args+=(--legacy-key)
+        PYTHONPATH="$TOOL_DIR" "$PY" -m zhpublish "${args[@]}"
+
+    - name: Dry run — print facts and KV JSON
+      if: inputs.dry-run == 'true'
+      shell: bash
+      env:
+        FACTS_DIR: ${{ runner.temp }}/zhpublish-facts
+      run: |
+        echo "dry-run: skipping Wrangler. KV values that would be written:"
+        for f in "$FACTS_DIR"/kv-*.json; do
+          echo "== $f"
+          cat "$f"
+          echo
+        done
+
+    # Cloudflare Pages rejects files over 25 MiB; drop oversized report
+    # attachments with a warning instead of failing the whole deploy.
+    - name: Drop files over the Pages size limit
+      if: inputs.dry-run != 'true' && inputs.site-present == 'true'
+      shell: bash
+      env:
+        SITE_DIR: ${{ inputs.site-dir }}
+      run: |
+        find "$SITE_DIR" -type f -size +24M -print0 | while IFS= read -r -d '' f; do
+          echo "::warning::Dropping oversized file for Pages: $f"
+          rm -f "$f"
+        done
+
+    # `pages deploy` never creates a project; create once, ignore the
+    # expected "already exists" failure. Dev is the production branch, so
+    # Dev deployments land on https://<project>.pages.dev.
+    - name: Create Pages project if missing
+      if: inputs.dry-run != 'true' && inputs.site-present == 'true'
+      continue-on-error: true
+      uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+      with:
+        apiToken: ${{ inputs.cloudflare-api-token }}
+        accountId: ${{ inputs.cloudflare-account-id }}
+        command: pages project create ${{ inputs.pages-project }} --production-branch Dev
+
+    - name: Deploy branch site
+      if: inputs.dry-run != 'true' && inputs.site-present == 'true'
+      uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+      with:
+        apiToken: ${{ inputs.cloudflare-api-token }}
+        accountId: ${{ inputs.cloudflare-account-id }}
+        command: pages deploy ${{ inputs.site-dir }} --project-name=${{ inputs.pages-project }} --branch=${{ steps.facts.outputs.branch }}
+
+    - name: Deploy Prod version snapshot
+      if: inputs.dry-run != 'true' && inputs.site-present == 'true' && steps.facts.outputs.branch == 'Prod' && inputs.status == 'passed'
+      uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+      with:
+        apiToken: ${{ inputs.cloudflare-api-token }}
+        accountId: ${{ inputs.cloudflare-account-id }}
+        command: pages deploy ${{ inputs.site-dir }} --project-name=${{ inputs.pages-project }} --branch=${{ steps.facts.outputs.version-branch }}
+
+    # KV values go through files + --path (inline JSON loses its quotes
+    # through the wrangler-action) and --remote (Wrangler 4 otherwise
+    # writes to local storage and the Worker never sees it).
+    - name: Register branch in KV
+      if: inputs.dry-run != 'true'
+      uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+      with:
+        apiToken: ${{ inputs.cloudflare-api-token }}
+        accountId: ${{ inputs.cloudflare-account-id }}
+        command: kv key put --namespace-id=${{ inputs.kv-namespace-id }} "${{ steps.facts.outputs.branch-key }}" --path ${{ steps.facts.outputs.kv-branch-file }} --remote
+
+    - name: Register Prod version in KV
+      if: inputs.dry-run != 'true' && steps.facts.outputs.has-version == 'true' && inputs.status == 'passed' && inputs.site-present == 'true'
+      uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+      with:
+        apiToken: ${{ inputs.cloudflare-api-token }}
+        accountId: ${{ inputs.cloudflare-account-id }}
+        command: kv key put --namespace-id=${{ inputs.kv-namespace-id }} "${{ steps.facts.outputs.version-key }}" --path ${{ steps.facts.outputs.kv-version-file }} --remote
+
+    - name: Register legacy key in KV
+      if: inputs.dry-run != 'true' && steps.facts.outputs.has-legacy == 'true'
+      uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+      with:
+        apiToken: ${{ inputs.cloudflare-api-token }}
+        accountId: ${{ inputs.cloudflare-account-id }}
+        command: kv key put --namespace-id=${{ inputs.kv-namespace-id }} "${{ steps.facts.outputs.legacy-key }}" --path ${{ steps.facts.outputs.kv-legacy-file }} --remote
