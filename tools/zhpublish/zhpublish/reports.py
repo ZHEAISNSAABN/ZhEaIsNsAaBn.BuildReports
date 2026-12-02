@@ -3,11 +3,13 @@
 Manifest:
   {"project": {"name", "slug", "version", "branch", "commit", "status", "repoUrl"},
    "reports": [{"slug", "title", "status": pass|fail|skip|info, "summary?",
-                "href?" | "textFile?" | "htmlFile?"}],
+                "href?" | "textFile?" | "mdFile?" | "htmlFile?"}],
    "coverage": {"percent?", "threshold": 80, "href": "coverage/"},
    "badges": [{"slug", "label", "message", "status"}]}
 
-textFile/htmlFile paths are relative to the manifest file. Writes index.html,
+textFile/mdFile/htmlFile paths are relative to the manifest file; mdFile (and
+a textFile ending in .md) renders as a styled HTML page instead of plain
+text. Writes index.html,
 per-report pages, badges/<slug>.svg|json, sonar/, 404.html, and copies the
 coverage / Allure / extra directories into the site.
 """
@@ -99,7 +101,17 @@ def build_reports(*, manifest_path, out_dir, coverage_dir=None, coverage_file=No
     # Per-report pages.
     for report in reports:
         r_slug = report.get("slug") or "report"
-        if report.get("textFile"):
+        md_rel = report.get("mdFile") or (
+            report["textFile"] if str(report.get("textFile", "")).lower().endswith(".md") else None)
+        if md_rel:
+            from .docsbuild import render_markdown
+            text = (base_dir / md_rel).read_text(encoding="utf-8", errors="replace")
+            md_html, _tokens = render_markdown(text)
+            body_html = f"    <article>\n{md_html}\n    </article>"
+            page_dir = out / r_slug
+            page_dir.mkdir(parents=True, exist_ok=True)
+            (page_dir / "index.html").write_text(_report_page(name, report, body_html), encoding="utf-8")
+        elif report.get("textFile"):
             text = (base_dir / report["textFile"]).read_text(encoding="utf-8", errors="replace")
             body_html = f"    <pre>{html.escape(text)}</pre>"
             page_dir = out / r_slug
@@ -162,7 +174,7 @@ def build_reports(*, manifest_path, out_dir, coverage_dir=None, coverage_file=No
         r_slug = report.get("slug") or "report"
         status = normalize_status(report.get("status"))
         href = report.get("href")
-        if not href and (report.get("textFile") or report.get("htmlFile")):
+        if not href and (report.get("textFile") or report.get("mdFile") or report.get("htmlFile")):
             href = f"{r_slug}/"
         title = html.escape(report.get("title", r_slug))
         summary = report.get("summary") or ""
