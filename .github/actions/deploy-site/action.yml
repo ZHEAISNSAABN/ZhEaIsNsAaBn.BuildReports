@@ -27,10 +27,10 @@ inputs:
     required: true
   package:
     description: Package display name (docs-pkg only)
-  description:
-    description: One-paragraph package description shown on the Documentations hub (docs-pkg only)
     required: false
     default: ''
+  description:
+    description: One-paragraph package description shown on the Documentations hub (docs-pkg only)
     required: false
     default: ''
   version:
