@@ -305,10 +305,10 @@ async function renderVersions( env ) {
   header img { height:48px; width:auto; border-radius:10px; }
   header a { color:var(--zh-text); text-decoration:none; font-weight:700; display:inline-flex; align-items:center; gap:12px; }
   header span { color:var(--zh-muted); }
-  nav.cross-nav { margin-inline-start:auto; display:flex; gap:8px; flex-wrap:wrap; }
-  nav.cross-nav a { padding:4px 12px; border:1px solid var(--zh-line); border-radius:999px; font-weight:600; font-size:.9rem; }
-  nav.cross-nav a:hover { border-color:var(--zh-rose); color:var(--zh-text); }
-  nav.cross-nav a[aria-current="page"] { color:var(--zh-amber); border-color:var(--zh-amber); }
+  nav.cross-nav { margin-inline-start:auto; display:inline-flex; border:1px solid var(--zh-line); border-radius:999px; overflow:hidden; }
+  nav.cross-nav a { padding:5px 14px; font-weight:600; font-size:.9rem; color:var(--zh-muted); }
+  nav.cross-nav a:hover { color:var(--zh-text); background:var(--zh-surface-muted); }
+  nav.cross-nav a[aria-current="page"] { color:var(--zh-amber); background:color-mix(in srgb, var(--zh-amber) 16%, transparent); }
   .rule { border:0; border-top:1px solid var(--zh-line); margin:0; }
   h1 { font-size:1.9rem; margin:18px 0 6px; }
   h2 { font-size:1.05rem; margin:0; }
