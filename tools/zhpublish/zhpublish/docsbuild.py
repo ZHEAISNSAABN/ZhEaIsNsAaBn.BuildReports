@@ -150,6 +150,13 @@ def _normalize_heading(text):
     return re.sub(r"\s+", " ", str(text)).strip().strip("#").strip().lower()
 
 
+def _title_key(text):
+    """Comparison key for page-vs-site titles: ignore case, spacing, and
+    punctuation so "ZhEaIsNsAaBn SlopThreshold" matches the site title
+    "ZhEaIsNsAaBn.SlopThreshold" and the suffix is not repeated."""
+    return re.sub(r"[^0-9a-z]+", "", str(text).lower())
+
+
 def drop_duplicate_h1(html_text, tokens, page_title):
     """Remove the body's first H1 when it repeats the rendered page title.
 
@@ -385,7 +392,7 @@ def build_docs(*, src_dir, out_dir, title, branch, commit, toc_path=None,
     <footer>{html.escape(title)} · branch {html.escape(branch)} · commit {html.escape(commit[:10])} · <a href="{root_prefix}search.html">Search</a> · <a href="{html.escape(reports_url)}">Build reports</a></footer>"""
         dest = out / pg["rel_html"]
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(page(pg["title"] if _normalize_heading(pg["title"]) == _normalize_heading(title)
+        dest.write_text(page(pg["title"] if _title_key(pg["title"]) == _title_key(title)
                              else f"{pg['title']} — {title}", body,
                              lang="ar" if rtl else "en",
                              direction="rtl" if rtl else "ltr", wide=True,
