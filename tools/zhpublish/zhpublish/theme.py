@@ -176,7 +176,7 @@ def page(title, body, *, lang="en", direction="ltr", wide=False, extra_head="", 
   <meta name="theme-color" content="#15121A">{meta_desc}
   <title>{html.escape(title)}</title>
   <link rel="icon" href="{FAVICON}" sizes="48x48">
-  <link rel="icon" type="image/png" sizes="32x32" href="https://hassanragai.dev/uikit/brand/logo/ribbon-32.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="https://hassanragai.dev/uikit/brand/logo/ribbon-tile-32.png">
   <link rel="apple-touch-icon" href="https://hassanragai.dev/uikit/brand/logo/ribbon-tile-180.png">
   <link rel="stylesheet" href="{SUNSET_CSS}">
   <style>{CSS}{CODEHILITE_CSS}</style>

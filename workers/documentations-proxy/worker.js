@@ -295,7 +295,7 @@ async function renderVersions( env ) {
 <title>Documentations — branches and versions</title>
 <meta name="description" content="Branches and Prod versions of the ZhEaIsNsAaBn documentation site.">
 <link rel="icon" href="https://hassanragai.dev/uikit/brand/logo/favicon.ico" sizes="48x48">
-<link rel="icon" type="image/png" sizes="32x32" href="https://hassanragai.dev/uikit/brand/logo/ribbon-32.png">
+<link rel="icon" type="image/png" sizes="32x32" href="https://hassanragai.dev/uikit/brand/logo/ribbon-tile-32.png">
 <link rel="apple-touch-icon" href="https://hassanragai.dev/uikit/brand/logo/ribbon-tile-180.png">
 <link rel="stylesheet" href="https://hassanragai.dev/uikit/themes/sunset-auto.css">
 <style>
