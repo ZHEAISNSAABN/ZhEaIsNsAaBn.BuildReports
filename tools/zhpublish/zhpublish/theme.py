@@ -48,7 +48,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 syste
 main { max-width: 880px; margin: 0 auto; padding: 40px 16px 56px; }
 main.wide { max-width: 1180px; }
 header.brand { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; flex-wrap: wrap; }
-header.brand img { width: 36px; height: 36px; flex: none; border-radius: 8px; }
+header.brand img { width: 24px; height: 24px; flex: none; border-radius: 6px; }
 header.brand a { color: var(--fg); font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 12px; }
 header.brand a:hover { color: var(--amber); }
 header.brand span { color: var(--faint); font-size: .9rem; }
@@ -222,7 +222,7 @@ def brand_header(section):
         links.append(f'<a href="{href}"{current}>{label}</a>')
     cross = ('<nav class="cross-nav" aria-label="Sites">' + "".join(links) + "</nav>")
     return f"""    <header class="brand">
-      <a href="https://hassanragai.dev/"><img src="{RIBBON}" alt="" width="36" height="36">hassanragai.dev</a>
+      <a href="https://hassanragai.dev/"><img src="{RIBBON}" alt="" width="24" height="24">hassanragai.dev</a>
       <span>/ {html.escape(section)}</span>
       {cross}
     </header>
