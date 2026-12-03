@@ -128,15 +128,42 @@ def enhance_html_text(html_text, reports_url=REPORTS_HUB):
     html_text = re.sub(r"(<body[^>]*>)", r"\1\n" + MARKER + "\n" + SKIP_LINK,
                        html_text, count=1)
 
-    # Cross-navigation to the sibling BuildReports site.
-    cross = (f'<ul class="nav navbar-nav zh-cross-nav"><li>'
-             f'<a href="{html.escape(reports_url, quote=True)}">Build reports</a></li></ul>')
-    html_text = re.sub(r'(<div class="collapse navbar-collapse" id="navbar">)',
-                       r"\1" + cross, html_text, count=1)
+    # Cross-navigation to the sibling BuildReports site. A plain link after
+    # the search form: DocFX's JS builds the level-1 navbar list itself and
+    # skips that build when a <ul> already leads #navbar, so injecting a
+    # navbar-nav list here silently deletes Overview / API Reference / ...
+    cross = (f'<a class="zh-cross-nav" '
+             f'href="{html.escape(reports_url, quote=True)}">Build reports</a>')
+    html_text, injected = re.subn(
+        r'(<form class="navbar-form navbar-right"[^>]*>.*?</form>)',
+        r"\1" + cross, html_text, count=1, flags=re.S)
+    if not injected:
+        html_text = re.sub(r'(<div class="collapse navbar-collapse" id="navbar">)',
+                           r"\1" + cross, html_text, count=1)
 
     # Responsive, scoped tables.
     html_text = _wrap_tables(html_text)
     return html_text
+
+
+def _style_toc_fragment(path, root):
+    """Give a toc.html fragment stylesheet links so a direct visit renders
+    styled instead of as a bare white list. The fragment is normally injected
+    into pages that already load these stylesheets, where the extra links are
+    harmless duplicates. Relative paths are computed from the fragment's
+    location so they resolve when the fragment is the page."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    if MARKER in text:
+        return False
+    depth = len(path.relative_to(root).parts) - 1
+    prefix = "../" * depth
+    links = (
+        f'<link rel="stylesheet" href="{prefix}styles/docfx.vendor.min.css">'
+        f'<link rel="stylesheet" href="{prefix}styles/docfx.css">'
+        f'<link rel="stylesheet" href="{prefix}styles/main.css">'
+        '<link rel="stylesheet" href="https://hassanragai.dev/uikit/themes/sunset.css">')
+    path.write_text(MARKER + "\n" + links + "\n" + text, encoding="utf-8")
+    return True
 
 
 def enhance_site(site_dir, reports_url=REPORTS_HUB):
@@ -145,6 +172,8 @@ def enhance_site(site_dir, reports_url=REPORTS_HUB):
     changed = 0
     for path in sorted(root.rglob("*.html")):
         if path.name == "toc.html":
+            if _style_toc_fragment(path, root):
+                changed += 1
             continue  # sidebar fragment, not a page
         original = path.read_text(encoding="utf-8", errors="replace")
         enhanced = enhance_html_text(original, reports_url=reports_url)

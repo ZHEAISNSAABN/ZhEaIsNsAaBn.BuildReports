@@ -427,8 +427,11 @@ class EnhanceTests(unittest.TestCase):
         self.assertNotIn("data-spy", out)
         self.assertIn('class="skip-link" href="#_content"', out)
         self.assertIn('id="_content" tabindex="-1" role="main"', out)
-        self.assertIn('class="nav navbar-nav zh-cross-nav"', out)
-        self.assertIn('href="https://hassanragai.dev/BuildReports/sample/">Build reports</a>', out)
+        # Plain link after the search form, never a navbar-nav list: DocFX's
+        # JS skips building its level-1 navbar when a <ul> leads #navbar.
+        self.assertIn('<a class="zh-cross-nav" href="https://hassanragai.dev/BuildReports/sample/">Build reports</a>', out)
+        self.assertNotIn("navbar-nav zh-cross-nav", out)
+        self.assertLess(out.index("</form>"), out.index("zh-cross-nav"))
         self.assertEqual(out.count('class="table-wrap"'), 2)
         self.assertIn('<th scope="col">Name</th>', out)
         self.assertIn('<th scope="col">Key</th>', out)
@@ -440,14 +443,25 @@ class EnhanceTests(unittest.TestCase):
         fragment = '<div class="toc"><ul><li>Home</li></ul></div>'
         self.assertEqual(enhance.enhance_html_text(fragment), fragment)
 
-    def test_enhance_site_skips_toc_fragment(self):
+    def test_enhance_site_styles_toc_fragment(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / "index.html").write_text(DOCFX_PAGE)
             (root / "toc.html").write_text("<div>toc</div>")
+            api = root / "api" / "Ns"
+            api.mkdir(parents=True)
+            (api / "toc.html").write_text("<div>api toc</div>")
             changed = enhance.enhance_site(root)
-            self.assertEqual(changed, 1)
-            self.assertEqual((root / "toc.html").read_text(), "<div>toc</div>")
+            self.assertEqual(changed, 3)
+            # Fragments gain stylesheet links (standalone visits render
+            # styled) but no page enhancements.
+            toc = (root / "toc.html").read_text()
+            self.assertIn('href="styles/main.css"', toc)
+            self.assertIn("<div>toc</div>", toc)
+            self.assertNotIn("skip-link", toc)
+            self.assertIn('href="../../styles/main.css"', (api / "toc.html").read_text())
+            # Idempotent: a second pass changes nothing.
+            self.assertEqual(enhance.enhance_site(root), 0)
 
 
 if __name__ == "__main__":
