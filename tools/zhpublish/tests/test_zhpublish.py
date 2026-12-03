@@ -452,3 +452,13 @@ class EnhanceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DedupTitleTests(unittest.TestCase):
+    def test_dedup_em_dash_title(self):
+        from zhpublish.enhance import _dedup_title
+        self.assertEqual(
+            _dedup_title("ZhEaIsNsAaBn — Documentations — ZhEaIsNsAaBn — Documentations"),
+            "ZhEaIsNsAaBn — Documentations")
+        self.assertEqual(_dedup_title("Class Error | ZhEaIsNsAaBn - LayerResponse"),
+                         "Class Error | ZhEaIsNsAaBn - LayerResponse")

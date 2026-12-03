@@ -43,7 +43,17 @@ def _dedup_title(title):
     for part in parts:
         if part and part not in seen:
             seen.append(part)
-    return " | ".join(seen) if seen else title.strip()
+    title = " | ".join(seen) if seen else title.strip()
+    # zhpublish composes "<page> — <site>"; when both halves are the same
+    # string (the hub landing), collapse the repeat. The halves themselves
+    # may contain the separator, so compare segment halves, not one split.
+    for sep in (" — ", " - "):
+        segments = title.split(sep)
+        if len(segments) >= 2 and len(segments) % 2 == 0:
+            half = len(segments) // 2
+            if segments[:half] == segments[half:]:
+                return sep.join(segments[:half])
+    return title
 
 
 def _first_paragraph_text(html_text):

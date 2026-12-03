@@ -385,7 +385,8 @@ def build_docs(*, src_dir, out_dir, title, branch, commit, toc_path=None,
     <footer>{html.escape(title)} · branch {html.escape(branch)} · commit {html.escape(commit[:10])} · <a href="{root_prefix}search.html">Search</a> · <a href="{html.escape(reports_url)}">Build reports</a></footer>"""
         dest = out / pg["rel_html"]
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(page(f"{pg['title']} — {title}", body,
+        dest.write_text(page(pg["title"] if _normalize_heading(pg["title"]) == _normalize_heading(title)
+                             else f"{pg['title']} — {title}", body,
                              lang="ar" if rtl else "en",
                              direction="rtl" if rtl else "ltr", wide=True,
                              description=page_description(
