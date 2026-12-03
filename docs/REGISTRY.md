@@ -78,7 +78,8 @@ never read each other, and no repo reads another repo at all.
   `ZhEaIsNsAaBn.` prefix (`layerresponse`, `apiresponses`). The public URL uses the
   short name with its normal casing (`/Documentations/LayerResponse/`); the Worker
   matches it case-insensitively.
-- Value: `{"origin":"https://<branch>.<project>.pages.dev","branch":"Prod","commit":"...","status":"passed","updatedAt":"...","package":"LayerResponse"}` — same fields as the reports entries, plus `package` (the display name) on the package keys. The hub keys carry no `package`.
+- Value: `{"origin":"https://<branch>.<project>.pages.dev","branch":"Prod","commit":"...","status":"passed","updatedAt":"...","package":"LayerResponse"}` — same fields as the reports entries, plus `package` (the display name) on the package keys. The hub keys carry no `package`. Package values may also carry `description` (one paragraph, from the repo's publish-docs `description` input) — the hub landing shows it.
+- **The hub Packages list is generated from this registry.** The hub index carries a `<div id="zh-packages">` placeholder; the Documentations Worker fills it (and appends the package links to the hub sidebar nav) from the `docs:pkg:*` keys on every hub page serve. A package appears the moment its repo registers — no hub rebuild, no manual hub edit. Entries sort by display name; the description comes from the Prod entry, else any branch's.
 
 The hub has no version snapshots — versions live on the package sites, where the
 package release that triggered them is known.

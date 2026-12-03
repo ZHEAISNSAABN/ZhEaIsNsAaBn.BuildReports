@@ -41,7 +41,7 @@ def version_origin(pages_project, registry, slug, version):
 
 
 def compute_facts(*, registry, slug, pages_project, branch, version, status, name,
-                  commit, package=None, legacy_key=False, updated_at=None):
+                  commit, package=None, description="", legacy_key=False, updated_at=None):
     branch = canonical_branch(branch)
     lower = branch.lower()
     slug = str(slug).strip().lower()
@@ -66,6 +66,12 @@ def compute_facts(*, registry, slug, pages_project, branch, version, status, nam
                         "status": status, "updatedAt": updated_at, "package": package or name}
         version_value = {"origin": v_origin, "branch": "Prod", "commit": commit,
                          "status": status, "updatedAt": updated_at, "package": package or name}
+        if description:
+            # Shown on the Documentations hub landing, which the Worker
+            # generates from the registry; absent until a repo republishes
+            # with a description input.
+            branch_value["description"] = description
+            version_value["description"] = description
     elif registry == "docs-hub":
         branch_key = f"docs:{lower}"
         version_key = ""
@@ -99,7 +105,8 @@ def run_facts(args):
     facts = compute_facts(
         registry=args.registry, slug=args.slug, pages_project=args.pages_project,
         branch=args.branch, version=args.version, status=args.status, name=args.name,
-        commit=args.commit, package=args.package, legacy_key=args.legacy_key)
+        commit=args.commit, package=args.package, description=args.description,
+        legacy_key=args.legacy_key)
     out_dir = pathlib.Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "kv-branch.json").write_text(json.dumps(facts["_branch_value"]), encoding="utf-8")
@@ -132,6 +139,7 @@ def add_arguments(parser):
     parser.add_argument("--status", required=True, choices=["passed", "failed"])
     parser.add_argument("--name", required=True)
     parser.add_argument("--package", default=None)
+    parser.add_argument("--description", default="")
     parser.add_argument("--commit", required=True)
     parser.add_argument("--legacy-key", action="store_true")
     parser.add_argument("--out-dir", required=True)

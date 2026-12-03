@@ -42,6 +42,11 @@ on:
         type: string
         required: false
         default: ''
+      description:
+        description: One-paragraph package description shown on the Documentations hub (docs-pkg only)
+        type: string
+        required: false
+        default: ''
       version:
         description: Package version this run ships
         type: string
@@ -119,6 +124,7 @@ jobs:
           slug: ${{ inputs.slug }}
           name: ${{ inputs.name }}
           package: ${{ inputs.package }}
+          description: ${{ inputs.description }}
           version: ${{ inputs.version }}
           status: ${{ inputs.status }}
           dry-run: ${{ inputs.dry-run }}

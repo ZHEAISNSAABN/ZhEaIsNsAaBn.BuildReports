@@ -18,10 +18,22 @@ function kv( entries ) {
     };
 }
 
-// Upstream stub: records the target URL, answers 200.
+// Upstream stub: records the target URL, answers 200. Hub origins answer the
+// hub landing HTML (sidebar nav + #zh-packages placeholder) so the Worker's
+// registry injection is exercised; everything else answers plain text.
+const hubHtml = `<!doctype html><html><body>
+<nav class="sidebar" aria-label="Documentation"><ul><li><a href="index.html" class="active" aria-current="page">Home</a></li></ul></nav>
+<article><h2>Packages</h2>
+<div id="zh-packages">
+<p>See <a href="/Documentations/versions/">all documentations</a>.</p>
+</div>
+</article></body></html>`;
 let lastUpstream = null;
 globalThis.fetch = async ( url ) => {
     lastUpstream = String( url );
+    if ( lastUpstream.includes( "zheaisnsaabn-docs.pages.dev" ) ) {
+        return new Response( hubHtml, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } } );
+    }
     return new Response( `upstream:${url}`, { status: 200, headers: { "Content-Type": "text/plain" } } );
 };
 const req = ( path ) => new Request( `https://hassanragai.dev${path}` );
@@ -45,6 +57,8 @@ const docsEnv = {
         "docs:pkg:layerresponse:prod": { origin: "https://prod.zheaisnsaabn-docs-layerresponse.pages.dev", branch: "Prod", commit: "ddddddd4444444", status: "passed", updatedAt: "2026-11-28T03:00:00Z", package: "LayerResponse" },
         "docs:pkg:layerresponse:dev": { origin: "https://zheaisnsaabn-docs-layerresponse.pages.dev", branch: "Dev", commit: "eeeeeee5555555", status: "passed", updatedAt: "2026-11-28T04:00:00Z", package: "LayerResponse" },
         "docs:pkg:layerresponse:prod:0.9.0": { origin: "https://v-layerresponse-0-9-0.zheaisnsaabn-docs-layerresponse.pages.dev", branch: "Prod", commit: "ddddddd4444444", status: "passed", updatedAt: "2026-11-28T03:00:00Z", package: "LayerResponse" },
+        // A second package, Dev-only, with the description the hub landing shows
+        "docs:pkg:slopthreshold:dev": { origin: "https://zheaisnsaabn-docs-slopthreshold.pages.dev", branch: "Dev", commit: "fffffff6666666", status: "passed", updatedAt: "2026-12-03T08:00:00Z", package: "SlopThreshold", description: "The threshold slop doesn't cross: a 260-rule style guide." },
     } ),
 };
 
@@ -125,6 +139,28 @@ test( "docs package content path proxies to the package Prod site", async () => 
 test( "docs hub content path proxies to the hub Prod site", async () => {
     await docsWorker.fetch( req( "/Documentations/getting-started/" ), docsEnv );
     assert.equal( lastUpstream, "https://prod.zheaisnsaabn-docs.pages.dev/getting-started/" );
+} );
+
+test( "docs hub landing generates the Packages list and sidebar links from the registry", async () => {
+    const res = await docsWorker.fetch( req( "/Documentations/" ), docsEnv );
+    assert.equal( res.status, 200 );
+    const html = await res.text();
+    // Placeholder filled: both packages, sorted, with description and branches.
+    assert.match( html, /<h3><a href="\/Documentations\/LayerResponse\/">LayerResponse<\/a><\/h3>/ );
+    assert.match( html, /<h3><a href="\/Documentations\/SlopThreshold\/">SlopThreshold<\/a><\/h3>/ );
+    assert.match( html, /260-rule style guide/ );
+    assert.match( html, /<a href="\/Documentations\/SlopThreshold\/dev\/">dev<\/a>/ );
+    assert.doesNotMatch( html, /all documentations/ );
+    // Sidebar nav gained both package links.
+    assert.match( html, /<li><a href="\/Documentations\/LayerResponse\/">LayerResponse<\/a><\/li>/ );
+    assert.match( html, /<li><a href="\/Documentations\/SlopThreshold\/">SlopThreshold<\/a><\/li>/ );
+} );
+
+test( "docs hub branch root generates the Packages list too", async () => {
+    const res = await docsWorker.fetch( req( "/Documentations/dev/" ), docsEnv );
+    assert.equal( res.status, 200 );
+    const html = await res.text();
+    assert.match( html, /SlopThreshold/ );
 } );
 
 test( "docs /versions/ renders the hub and the packages with their versions", async () => {
