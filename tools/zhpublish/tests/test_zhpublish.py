@@ -100,6 +100,23 @@ class FactsTests(unittest.TestCase):
                          "https://v-layerresponse-0-9-0.zheaisnsaabn-docs-layerresponse.pages.dev")
         self.assertEqual(result["_branch_value"]["package"], "LayerResponse")
 
+    def test_docs_pkg_description(self):
+        result = facts.compute_facts(
+            registry="docs-pkg", slug="slopthreshold", pages_project="zheaisnsaabn-docs-slopthreshold",
+            branch="Dev", version="2.1.0", status="passed", name="ZhEaIsNsAaBn.SlopThreshold",
+            commit="abc123", package="SlopThreshold", description="The threshold slop doesn't cross.")
+        self.assertEqual(result["_branch_value"]["description"], "The threshold slop doesn't cross.")
+        result = facts.compute_facts(
+            registry="docs-pkg", slug="slopthreshold", pages_project="zheaisnsaabn-docs-slopthreshold",
+            branch="Prod", version="2.1.0", status="passed", name="ZhEaIsNsAaBn.SlopThreshold",
+            commit="abc123", package="SlopThreshold", description="The threshold slop doesn't cross.")
+        self.assertEqual(result["_version_value"]["description"], "The threshold slop doesn't cross.")
+        result = facts.compute_facts(
+            registry="docs-pkg", slug="slopthreshold", pages_project="zheaisnsaabn-docs-slopthreshold",
+            branch="Dev", version="2.1.0", status="passed", name="ZhEaIsNsAaBn.SlopThreshold",
+            commit="abc123", package="SlopThreshold")
+        self.assertNotIn("description", result["_branch_value"])
+
     def test_docs_hub_no_version(self):
         result = facts.compute_facts(
             registry="docs-hub", slug="docs", pages_project="zheaisnsaabn-docs",

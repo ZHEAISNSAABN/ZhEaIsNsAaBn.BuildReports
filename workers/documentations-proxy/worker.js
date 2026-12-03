@@ -23,6 +23,13 @@
 //   /Documentations/<Package>/prod/<version>/   → that package Prod version
 //   /Documentations/<path>                      → hub Prod content (a guide page)
 //
+// The hub landing's Packages list is generated here from the registry: the hub
+// index carries a <div id="zh-packages"> placeholder and this Worker fills it
+// (and appends the package links to the hub sidebar nav) on every hub page
+// serve, so a package appears the moment its repo registers - no hub rebuild.
+// Package entries may carry a "description" (written by the package repo's
+// publish-docs run); without one the entry shows name, branches and status.
+//
 // Package URLs use the short name — the package id without the ZhEaIsNsAaBn. prefix
 // (LayerResponse, not ZhEaIsNsAaBn.LayerResponse). The prefix is constant noise: the
 // site is already his namespace, and the full package id still shows on the package's
@@ -45,7 +52,7 @@ export default {
         const rest = url.pathname.slice( Base.length );            // "", "/", "/dev", "/LayerResponse", "/LayerResponse/prod/0.9.0/api"
         if ( rest === "" ) { return Response.redirect( `${url.origin}${Base}/`, 301 ); }
         if ( rest === "/versions" || rest === "/versions/" ) { return renderVersions( env ); }
-        if ( rest === "/" ) { return proxyTo( await resolveHub( env ), [], Base, url, request ); }
+        if ( rest === "/" ) { return proxyTo( await resolveHub( env ), [], Base, url, request, env ); }
 
         const parts = rest.split( "/" ).slice( 1 );               // ["dev", ...] | ["LayerResponse", "prod", "0.9.0", ...] | ["getting-started", ...]
         const seg = parts[ 0 ].toLowerCase();
@@ -53,7 +60,7 @@ export default {
         // A branch first = a hub branch (the hub has no version snapshots).
         if ( seg === "dev" || seg === "uat" || seg === "prod" ) {
             const entry = await env.DOCS.get( `${KeyPrefix}${seg}`, "json" );
-            return proxyTo( entry, parts.slice( 1 ), `${Base}/${parts[ 0 ]}`, url, request );
+            return proxyTo( entry, parts.slice( 1 ), `${Base}/${parts[ 0 ]}`, url, request, env );
         }
 
         // A package short name first = that package's site. The package wins over a hub
@@ -75,7 +82,7 @@ export default {
         }
 
         // Otherwise: a hub guide page under Prod.
-        return proxyTo( await resolveHub( env ), parts, Base, url, request );
+        return proxyTo( await resolveHub( env ), parts, Base, url, request, env );
     }
 };
 
@@ -102,7 +109,9 @@ async function resolvePackage( env, slug ) {
 
 // Proxy a resolved entry. A branch/package root without a trailing slash gets one,
 // so relative links resolve; Pages' own redirects stay inside the public prefix.
-async function proxyTo( entry, contentParts, publicPrefix, url, request ) {
+// env is passed only for hub pages: their HTML gets the registry-generated
+// Packages list and sidebar links injected before serving.
+async function proxyTo( entry, contentParts, publicPrefix, url, request, env ) {
     if ( !entry || !isAllowedOrigin( entry.origin ) ) { return new Response( "Unknown docs", { status: 404 } ); }
     if ( contentParts.length === 0 && !url.pathname.endsWith( "/" ) ) {
         return Response.redirect( `${url.origin}${publicPrefix}/${url.search}`, 301 );
@@ -115,7 +124,96 @@ async function proxyTo( entry, contentParts, publicPrefix, url, request ) {
         headers.set( "Location", `${publicPrefix}${location}` );
         return new Response( upstream.body, { status: upstream.status, headers } );
     }
+    if ( env && upstream.status === 200 && ( upstream.headers.get( "Content-Type" ) ?? "" ).includes( "text/html" ) ) {
+        const html = await upstream.text();
+        const injected = await injectHubPackages( html, env );
+        if ( injected !== html ) {
+            const headers = new Headers( upstream.headers );
+            headers.delete( "Content-Length" );
+            return new Response( injected, { status: upstream.status, headers } );
+        }
+        return new Response( html, { status: upstream.status, headers: upstream.headers } );
+    }
     return upstream;
+}
+
+
+// Fill the hub landing's #zh-packages placeholder and append package links to
+// the hub sidebar nav, both from the registry. String surgery on two exact
+// anchors the hub build emits: <div id="zh-packages">...</div> and the
+// sidebar nav's closing </ul></nav>. Missing anchors = unchanged HTML.
+async function injectHubPackages( html, env ) {
+    const hasPlaceholder = html.includes( 'id="zh-packages"' );
+    const navAnchor = html.indexOf( 'aria-label="Documentation"' );
+    if ( !hasPlaceholder && navAnchor === -1 ) { return html; }
+
+    const { packages } = await listRegistry( env );
+    const sorted = [ ...packages.values() ]
+        .filter( pkg => pkg.branches.prod ?? pkg.branches.dev ?? pkg.branches.uat )
+        .sort( ( a, b ) => String( a.name ).localeCompare( String( b.name ) ) );
+    if ( sorted.length === 0 ) { return html; }
+
+    let out = html;
+    if ( hasPlaceholder ) {
+        const entries = sorted.map( pkg => {
+            const name = esc( pkg.name );
+            const description = pkg.description ? `\n<p>${esc( pkg.description )}</p>` : "";
+            const branchLinks = BranchNames
+                .filter( b => pkg.branches[ b ] )
+                .map( b => `<a href="${Base}/${name}/${b}/">${b}</a>` )
+                .join( " · " );
+            return `<h3><a href="${Base}/${name}/">${name}</a></h3>${description}\n<p>${branchLinks}</p>`;
+        } ).join( "\n" );
+        out = out.replace( /(<div id="zh-packages">)[\s\S]*?(<\/div>)/, `$1\n${entries}\n$2` );
+    }
+
+    if ( navAnchor !== -1 ) {
+        const close = out.indexOf( "</ul></nav>", navAnchor );
+        if ( close !== -1 ) {
+            const navSegment = out.slice( navAnchor, close );
+            const items = sorted
+                .filter( pkg => !navSegment.includes( `href="${Base}/${esc( pkg.name )}/"` ) )
+                .map( pkg => `<li><a href="${Base}/${esc( pkg.name )}/">${esc( pkg.name )}</a></li>` )
+                .join( "" );
+            if ( items ) { out = out.slice( 0, close ) + items + out.slice( close ); }
+        }
+    }
+    return out;
+}
+
+
+// The whole DOCS registry: hub branch entries plus packages by slug, each
+// with branch entries, Prod versions, and the description (Prod's, else any
+// branch's) the hub landing shows.
+async function listRegistry( env ) {
+    const hub = {};        // branch → entry
+    const packages = new Map();   // slug → { slug, name, description, branches: {}, versions: [] }
+    let cursor;
+
+    do {
+        const page = await env.DOCS.list( { prefix: KeyPrefix, cursor } );
+        for ( const key of page.keys ) {
+            const parsed = parseKey( key.name );
+            if ( !parsed ) { continue; }
+            const p = await env.DOCS.get( key.name, "json" );
+            if ( !p || !isAllowedOrigin( p.origin ) ) { continue; }
+            if ( parsed.kind === "hub" ) { hub[ parsed.branch ] = p; }
+            else {
+                let pkg = packages.get( parsed.slug );
+                if ( !pkg ) { pkg = { slug: parsed.slug, name: p.package ?? parsed.slug, description: "", branches: {}, versions: [] }; packages.set( parsed.slug, pkg ); }
+                if ( parsed.kind === "package" ) { pkg.branches[ parsed.branch ] = p; }
+                else { pkg.versions.push( { version: parsed.version, entry: p } ); }
+            }
+        }
+        cursor = page.list_complete ? undefined : page.cursor;
+    } while ( cursor );
+
+    for ( const pkg of packages.values() ) {
+        const described = [ pkg.branches.prod, pkg.branches.dev, pkg.branches.uat, ...pkg.versions.map( v => v.entry ) ]
+            .find( e => e && e.description );
+        pkg.description = described ? described.description : "";
+    }
+    return { hub, packages };
 }
 
 
@@ -141,27 +239,7 @@ function parseKey( name ) {
 
 
 async function renderVersions( env ) {
-    const hub = {};        // branch → entry
-    const packages = new Map();   // slug → { name, branches: {}, versions: [] }
-    let cursor;
-
-    do {
-        const page = await env.DOCS.list( { prefix: KeyPrefix, cursor } );
-        for ( const key of page.keys ) {
-            const parsed = parseKey( key.name );
-            if ( !parsed ) { continue; }
-            const p = await env.DOCS.get( key.name, "json" );
-            if ( !p || !isAllowedOrigin( p.origin ) ) { continue; }
-            if ( parsed.kind === "hub" ) { hub[ parsed.branch ] = p; }
-            else {
-                let pkg = packages.get( parsed.slug );
-                if ( !pkg ) { pkg = { slug: parsed.slug, name: p.package ?? parsed.slug, branches: {}, versions: [] }; packages.set( parsed.slug, pkg ); }
-                if ( parsed.kind === "package" ) { pkg.branches[ parsed.branch ] = p; }
-                else { pkg.versions.push( { version: parsed.version, entry: p } ); }
-            }
-        }
-        cursor = page.list_complete ? undefined : page.cursor;
-    } while ( cursor );
+    const { hub, packages } = await listRegistry( env );
 
     const entryCard = ( href, title, entry ) => {
         const status = esc( entry.status ?? "unknown" );
