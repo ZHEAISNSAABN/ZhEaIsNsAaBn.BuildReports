@@ -211,3 +211,91 @@ pre > code .line-highlight {
   color: var(--zh-on-accent);
   border: none;
 }
+
+/* ---- MWG pass (2026-12-03): footer, tables, skip link, scrollspy, print ---- */
+
+/* Footer: DocFX paints .footer near-white (#f8f8f8), which reads as a broken
+   band on the dark theme. Same specificity, later stylesheet: this wins. */
+.footer {
+  background-color: var(--zh-surface-muted);
+  border-top: 1px solid var(--zh-line);
+  color: var(--zh-muted);
+}
+.footer a {
+  color: var(--zh-rose-soft);
+}
+
+/* Skip link injected by `zhpublish enhance` after <body>. */
+.skip-link {
+  position: fixed;
+  top: 10px;
+  inset-inline-start: 10px;
+  z-index: 1100;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: var(--zh-amber);
+  color: #15121A;
+  font-weight: 700;
+  transform: translateY(-300%);
+}
+.skip-link:focus-visible {
+  transform: none;
+  text-decoration: none;
+}
+
+/* Tables: `zhpublish enhance` wraps every table in .table-wrap so wide API
+   tables scroll inside their box instead of stretching the page on mobile. */
+.table-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  margin: 1em 0;
+  border: 1px solid var(--zh-line);
+  border-radius: 6px;
+}
+.table-wrap > table {
+  margin: 0;
+}
+.table-wrap thead th {
+  position: sticky;
+  top: 0;
+  background: var(--zh-surface-muted);
+  z-index: 1;
+}
+
+/* Scrollspy, modernized: the affix rail highlights the current section with
+   native CSS scroll-target-group + :target-current (Chrome/Edge 140+).
+   `zhpublish enhance` removes the legacy Bootstrap data-spy attributes, so
+   older browsers simply show no highlight instead of running the old JS. */
+.affix ul {
+  scroll-target-group: auto;
+}
+.affix ul > li > a:target-current {
+  color: var(--zh-rose);
+  border-left: 2px solid var(--zh-rose);
+}
+
+/* Cross-navigation link injected into the navbar by `zhpublish enhance`
+   (Build reports). The navbar link colours above already cover it. */
+
+/* Print: reference pages get printed; give them clean black-on-white. */
+@media print {
+  .navbar, .subnav, .sidenav, .affix, .footer, .skip-link, #search-results {
+    display: none !important;
+  }
+  body, .body-content, .article, .content {
+    background: #fff !important;
+    color: #111 !important;
+  }
+  a, .content a {
+    color: #111 !important;
+    text-decoration: underline;
+  }
+  pre, code, .hljs {
+    background: #f4f4f4 !important;
+    color: #111 !important;
+  }
+  .table-wrap {
+    overflow: visible;
+    border-color: #ccc;
+  }
+}

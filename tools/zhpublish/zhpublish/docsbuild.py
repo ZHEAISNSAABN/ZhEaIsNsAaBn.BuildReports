@@ -17,7 +17,7 @@ import sys
 
 import markdown
 
-from .theme import brand_header, not_found_page, page, switcher
+from .theme import REPORTS_HUB, brand_header, not_found_page, page, switcher
 
 ALERT_TYPES = {"NOTE": "note", "TIP": "tip", "IMPORTANT": "important",
                "WARNING": "warning", "CAUTION": "caution"}
@@ -144,6 +144,38 @@ def enhance_html(html_text):
 def strip_tags(html_text):
     text = re.sub(r"<[^>]+>", " ", html_text)
     return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
+
+def _normalize_heading(text):
+    return re.sub(r"\s+", " ", str(text)).strip().strip("#").strip().lower()
+
+
+def drop_duplicate_h1(html_text, tokens, page_title):
+    """Remove the body's first H1 when it repeats the rendered page title.
+
+    The page shell already renders <h1>{title}</h1>; a Markdown file whose
+    own H1 is the same text (the common case, since the title is taken from
+    it) would show the heading twice and list it in "In this article".
+    Returns (html, tokens) with the H1 removed and its TOC children promoted.
+    """
+    if not tokens or tokens[0].get("level") != 1:
+        return html_text, tokens
+    if _normalize_heading(tokens[0].get("name", "")) != _normalize_heading(page_title):
+        return html_text, tokens
+    html_text = re.sub(r"<h1[^>]*>.*?</h1>\s*", "", html_text, count=1, flags=re.S)
+    promoted = list(tokens[0].get("children") or []) + list(tokens[1:])
+    return html_text, promoted
+
+
+def page_description(html_text, fallback=""):
+    """Meta description from the first substantial paragraph (<=160 chars)."""
+    for match in re.finditer(r"<p[^>]*>(.*?)</p>", html_text, re.S):
+        text = strip_tags(match.group(1))
+        if len(text) >= 40:
+            if len(text) > 160:
+                text = text[:157].rsplit(" ", 1)[0] + "…"
+            return text
+    return fallback
 
 
 def toc_html(tokens):
@@ -275,7 +307,8 @@ def render_nav(nodes, current_rel, root_prefix):
 
 def build_docs(*, src_dir, out_dir, title, branch, commit, toc_path=None,
                clean=True, guides_prefix="guides/",
-               switcher_base="https://hassanragai.dev/Documentations"):
+               switcher_base="https://hassanragai.dev/Documentations",
+               reports_url=REPORTS_HUB):
     src = pathlib.Path(src_dir)
     out = pathlib.Path(out_dir)
     if clean and out.exists():
@@ -327,6 +360,7 @@ def build_docs(*, src_dir, out_dir, title, branch, commit, toc_path=None,
     search_entries = []
     for pg in pages:
         html_body, tokens = render_markdown(pg["text"])
+        html_body, tokens = drop_duplicate_h1(html_body, tokens, pg["title"])
         headings = []
 
         def collect(nodes):
@@ -348,12 +382,15 @@ def build_docs(*, src_dir, out_dir, title, branch, commit, toc_path=None,
 {html_body}
       </article>
     </div>
-    <footer>{html.escape(title)} · branch {html.escape(branch)} · commit {html.escape(commit[:10])} · <a href="{root_prefix}search.html">Search</a></footer>"""
+    <footer>{html.escape(title)} · branch {html.escape(branch)} · commit {html.escape(commit[:10])} · <a href="{root_prefix}search.html">Search</a> · <a href="{html.escape(reports_url)}">Build reports</a></footer>"""
         dest = out / pg["rel_html"]
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(page(f"{pg['title']} — {title}", body,
                              lang="ar" if rtl else "en",
-                             direction="rtl" if rtl else "ltr", wide=True), encoding="utf-8")
+                             direction="rtl" if rtl else "ltr", wide=True,
+                             description=page_description(
+                                 html_body, f"{pg['title']} — {title} documentation.")),
+                        encoding="utf-8")
         search_entries.append({"title": pg["title"], "url": pg["rel_html"],
                                "headings": headings,
                                "text": strip_tags(html_body)[:20000]})
@@ -409,6 +446,7 @@ def add_arguments(parser):
     parser.add_argument("--clean", default="true")
     parser.add_argument("--guides-prefix", default="guides/")
     parser.add_argument("--switcher-base", default="https://hassanragai.dev/Documentations")
+    parser.add_argument("--reports-url", default=REPORTS_HUB)
 
 
 def main(argv=None):
@@ -418,7 +456,8 @@ def main(argv=None):
     build_docs(src_dir=args.src, out_dir=args.out, title=args.title, branch=args.branch,
                commit=args.commit, toc_path=args.toc,
                clean=str(args.clean).lower() != "false",
-               guides_prefix=args.guides_prefix, switcher_base=args.switcher_base)
+               guides_prefix=args.guides_prefix, switcher_base=args.switcher_base,
+               reports_url=args.reports_url)
     return 0
 
 

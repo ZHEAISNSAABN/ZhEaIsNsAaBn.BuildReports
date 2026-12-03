@@ -11,6 +11,29 @@ FAVICON = "https://hassanragai.dev/uikit/brand/logo/favicon.ico"
 RIBBON = "https://hassanragai.dev/uikit/brand/logo/ribbon-64.png"
 SUNSET_CSS = "https://hassanragai.dev/uikit/themes/sunset.css"
 
+REPORTS_HUB = "https://hassanragai.dev/BuildReports/"
+DOCS_HUB = "https://hassanragai.dev/Documentations/"
+
+
+def docs_url(project_name):
+    """Documentation URL for a project: the docs hub, or the package site.
+
+    Package docs live under their short name (the id without the
+    ZhEaIsNsAaBn. prefix, case kept): ZhEaIsNsAaBn.LayerResponse ->
+    /Documentations/LayerResponse/.
+    """
+    name = str(project_name or "")
+    prefix = "ZhEaIsNsAaBn."
+    if name.startswith(prefix) and len(name) > len(prefix):
+        return DOCS_HUB + name[len(prefix):] + "/"
+    return DOCS_HUB
+
+
+def reports_url(slug):
+    """BuildReports URL for a project slug (lowercase, as published)."""
+    slug = str(slug or "").strip().lower()
+    return REPORTS_HUB + (slug + "/" if slug else "")
+
 PILL_COLORS = {"pass": "#1a7f37", "fail": "#cf222e", "skip": "#6e7781", "info": "#1f6feb"}
 
 CSS = """
@@ -29,6 +52,10 @@ header.brand img { width: 36px; height: 36px; flex: none; border-radius: 8px; }
 header.brand a { color: var(--fg); font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 12px; }
 header.brand a:hover { color: var(--amber); }
 header.brand span { color: var(--faint); font-size: .9rem; }
+nav.cross-nav { margin-inline-start: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+nav.cross-nav a { padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; font-weight: 600; font-size: .9rem; }
+nav.cross-nav a:hover { border-color: var(--rose); color: var(--fg); }
+nav.cross-nav a[aria-current="page"] { color: var(--amber); border-color: var(--amber); }
 .rule { height: 3px; border: 0; border-radius: 2px; margin: 0 0 24px; background: linear-gradient(90deg, var(--amber), var(--orange), var(--rose), var(--rose-deep)); }
 h1 { font-size: 1.6rem; margin: 0 0 6px; }
 h2 { font-size: 1.25rem; margin: 1.6em 0 .5em; }
@@ -94,7 +121,7 @@ article a:not(.headerlink), main > p a, td a, footer a { text-decoration: underl
 @media print {
   :root { color-scheme: light; }
   body { background: #fff; color: #111; }
-  nav.sidebar, nav.switcher, .toc, .skip-link, .copy-btn, search, .rule { display: none; }
+  nav.sidebar, nav.switcher, nav.cross-nav, .toc, .skip-link, .copy-btn, search, .rule { display: none; }
   .layout { grid-template-columns: 1fr; }
   main { max-width: none; padding: 0; }
   a { color: #111; }
@@ -136,15 +163,17 @@ def pill(status, label=None):
     return f'<span class="pill {status}">{html.escape(str(text))}</span>'
 
 
-def page(title, body, *, lang="en", direction="ltr", wide=False, extra_head=""):
+def page(title, body, *, lang="en", direction="ltr", wide=False, extra_head="", description=""):
     main_cls = ' class="wide"' if wide else ""
+    meta_desc = (f'\n  <meta name="description" content="{html.escape(description, quote=True)}">'
+                 if description else "")
     return f"""<!doctype html>
 <html lang="{html.escape(lang)}" dir="{html.escape(direction)}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#15121A">
+  <meta name="theme-color" content="#15121A">{meta_desc}
   <title>{html.escape(title)}</title>
   <link rel="icon" href="{FAVICON}" sizes="48x48">
   <link rel="icon" type="image/png" sizes="32x32" href="https://hassanragai.dev/uikit/brand/logo/ribbon-32.png">
@@ -183,9 +212,18 @@ def page(title, body, *, lang="en", direction="ltr", wide=False, extra_head=""):
 
 
 def brand_header(section):
+    """Brand row plus cross-navigation between the two sibling sites."""
+    sites = (("BuildReports", "Build reports", REPORTS_HUB),
+             ("Documentations", "Documentations", DOCS_HUB))
+    links = []
+    for key, label, href in sites:
+        current = ' aria-current="page"' if key == section else ""
+        links.append(f'<a href="{href}"{current}>{label}</a>')
+    cross = ('<nav class="cross-nav" aria-label="Sites">' + "".join(links) + "</nav>")
     return f"""    <header class="brand">
       <a href="https://hassanragai.dev/"><img src="{RIBBON}" alt="" width="36" height="36">hassanragai.dev</a>
       <span>/ {html.escape(section)}</span>
+      {cross}
     </header>
     <hr class="rule">"""
 

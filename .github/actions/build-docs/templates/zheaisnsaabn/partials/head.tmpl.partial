@@ -1,5 +1,9 @@
 {{!Licensed to the .NET Foundation under one or more agreements. The .NET Foundation licenses this file to you under the MIT license.}}
-{{!ZhEaIsNsAaBn: same as DocFX default, plus the UiKit Sunset theme (variables + dark shell).}}
+{{!ZhEaIsNsAaBn: same as DocFX default, plus the UiKit Sunset theme (variables + dark shell).
+   MWG pass: modern viewport, dark color-scheme + theme-color, kit favicon set;
+   the legacy X-UA-Compatible meta is dropped. lang, skip link, table wrapping,
+   title de-duplication and meta descriptions are added after the DocFX build by
+   `zhpublish enhance` (see tools/zhpublish/zhpublish/enhance.py).}}
 
 <head>
   <meta charset="utf-8">
@@ -16,13 +20,16 @@
     <meta http-equiv="refresh" content="0;URL='{{redirect_url}}'">
   {{/redirect_url}}
   {{^redirect_url}}
-    <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
     <title>{{#title}}{{title}}{{/title}}{{^title}}{{>partials/title}}{{/title}} {{#_appTitle}}| {{_appTitle}} {{/_appTitle}}</title>
-    <meta name="viewport" content="width=device-width">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="dark">
+    <meta name="theme-color" content="#15121A">
     <meta name="title" content="{{#title}}{{title}}{{/title}}{{^title}}{{>partials/title}}{{/title}} {{#_appTitle}}| {{_appTitle}} {{/_appTitle}}">
     {{#_description}}<meta name="description" content="{{_description}}">{{/_description}}
     {{#description}}<meta name="description" content="{{description}}">{{/description}}
     <link rel="shortcut icon" href="{{_rel}}{{{_appFaviconPath}}}{{^_appFaviconPath}}favicon.ico{{/_appFaviconPath}}">
+    <link rel="icon" type="image/png" sizes="32x32" href="https://hassanragai.dev/uikit/brand/logo/ribbon-32.png">
+    <link rel="apple-touch-icon" href="https://hassanragai.dev/uikit/brand/logo/ribbon-256.png">
     <link rel="stylesheet" href="{{_rel}}styles/docfx.vendor.min.css">
     <link rel="stylesheet" href="{{_rel}}styles/docfx.css">
     <link rel="stylesheet" href="{{_rel}}styles/main.css">

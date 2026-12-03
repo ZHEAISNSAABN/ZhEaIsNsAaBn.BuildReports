@@ -278,6 +278,7 @@ async function renderVersions( env ) {
           <p>Prod · <code>${esc( String( prod.commit ?? "" ).slice( 0, 7 ) )}</code></p>
           <p class="muted">Updated ${prod.updatedAt ? esc( new Date( prod.updatedAt ).toUTCString() ) : "—"}</p>
         </a>
+        <p class="branches"><a href="https://hassanragai.dev/BuildReports/${esc( String( pkg.slug ?? name ).toLowerCase() )}/">Build reports</a></p>
         ${branchLinks ? `<p class="branches">${branchLinks}</p>` : ""}
         ${versionLinks ? `<p class="versions">Versions: ${versionLinks}</p>` : ""}
       </div>`;
@@ -292,6 +293,7 @@ async function renderVersions( env ) {
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FDF6EE">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#15121A">
 <title>Documentations — branches and versions</title>
+<meta name="description" content="Branches and Prod versions of the ZhEaIsNsAaBn documentation site.">
 <link rel="icon" href="https://hassanragai.dev/uikit/brand/logo/favicon.ico" sizes="48x48">
 <link rel="icon" type="image/png" sizes="32x32" href="https://hassanragai.dev/uikit/brand/logo/ribbon-32.png">
 <link rel="apple-touch-icon" href="https://hassanragai.dev/uikit/brand/logo/ribbon-256.png">
@@ -303,6 +305,10 @@ async function renderVersions( env ) {
   header img { height:48px; width:auto; border-radius:10px; }
   header a { color:var(--zh-text); text-decoration:none; font-weight:700; display:inline-flex; align-items:center; gap:12px; }
   header span { color:var(--zh-muted); }
+  nav.cross-nav { margin-inline-start:auto; display:flex; gap:8px; flex-wrap:wrap; }
+  nav.cross-nav a { padding:4px 12px; border:1px solid var(--zh-line); border-radius:999px; font-weight:600; font-size:.9rem; }
+  nav.cross-nav a:hover { border-color:var(--zh-rose); color:var(--zh-text); }
+  nav.cross-nav a[aria-current="page"] { color:var(--zh-amber); border-color:var(--zh-amber); }
   .rule { border:0; border-top:1px solid var(--zh-line); margin:0; }
   h1 { font-size:1.9rem; margin:18px 0 6px; }
   h2 { font-size:1.05rem; margin:0; }
@@ -334,6 +340,7 @@ async function renderVersions( env ) {
   <header>
     <a href="https://hassanragai.dev/"><img src="https://hassanragai.dev/uikit/brand/logo/ribbon-128.png" alt="" width="48" height="48">hassanragai.dev</a>
     <span>/ Documentations</span>
+    <nav class="cross-nav" aria-label="Sites"><a href="https://hassanragai.dev/BuildReports/">Build reports</a><a href="https://hassanragai.dev/Documentations/" aria-current="page">Documentations</a></nav>
   </header>
   <hr class="rule">
   <h1>Documentations</h1>
