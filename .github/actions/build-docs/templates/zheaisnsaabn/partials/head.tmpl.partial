@@ -29,7 +29,7 @@
     {{#description}}<meta name="description" content="{{description}}">{{/description}}
     <link rel="shortcut icon" href="{{_rel}}{{{_appFaviconPath}}}{{^_appFaviconPath}}favicon.ico{{/_appFaviconPath}}">
     <link rel="icon" type="image/png" sizes="32x32" href="https://hassanragai.dev/uikit/brand/logo/ribbon-32.png">
-    <link rel="apple-touch-icon" href="https://hassanragai.dev/uikit/brand/logo/ribbon-256.png">
+    <link rel="apple-touch-icon" href="https://hassanragai.dev/uikit/brand/logo/ribbon-tile-180.png">
     <link rel="stylesheet" href="{{_rel}}styles/docfx.vendor.min.css">
     <link rel="stylesheet" href="{{_rel}}styles/docfx.css">
     <link rel="stylesheet" href="{{_rel}}styles/main.css">
