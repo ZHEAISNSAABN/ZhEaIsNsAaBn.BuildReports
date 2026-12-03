@@ -485,3 +485,34 @@ class TitleKeyTests(unittest.TestCase):
                          _title_key("ZhEaIsNsAaBn.SlopThreshold"))
         self.assertNotEqual(_title_key("Style Guide"),
                             _title_key("ZhEaIsNsAaBn.SlopThreshold"))
+
+
+class SonarPendingTests(unittest.TestCase):
+    def test_sonar_pending_on_404(self):
+        import urllib.error
+        def not_found(url, token):
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        with tempfile.TemporaryDirectory() as tmp:
+            status, gate, slugs = sonar.write_sonar_site(
+                tmp, project={"name": "Sample", "branch": "Dev", "commit": "abc123"},
+                fetch=not_found,
+                env={"SONAR_TOKEN": "t", "SONAR_HOST_URL": "https://sonar.example",
+                     "SONAR_PROJECT_KEY": "proj"})
+            self.assertEqual((status, gate), ("skip", "PENDING"))
+            page_text = (pathlib.Path(tmp) / "sonar" / "index.html").read_text()
+            self.assertIn("PENDING", page_text)
+            self.assertIn("next publish picks the analysis up", page_text)
+            badge = json.loads((pathlib.Path(tmp) / "badges" / "sonar.json").read_text())
+            self.assertEqual(badge["message"], "analysis pending")
+
+    def test_sonar_partial_fetch_keeps_gate(self):
+        import urllib.error
+        def flaky(url, token):
+            if "qualitygates" in url:
+                return json.dumps({"projectStatus": {"status": "OK"}}).encode()
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        fetched = sonar.fetch_sonar(host_url="https://sonar.example", project_key="proj",
+                                    branch="Dev", token="t", fetch=flaky)
+        self.assertEqual(fetched["gate"], "OK")
+        self.assertEqual(fetched["measures"], {})
+        self.assertTrue(fetched["warnings"])
