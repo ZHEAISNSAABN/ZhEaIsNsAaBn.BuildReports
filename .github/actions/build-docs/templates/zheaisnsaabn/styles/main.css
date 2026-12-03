@@ -334,7 +334,21 @@ pre > code .line-highlight {
 }
 
 /* Cross-navigation link injected into the navbar by `zhpublish enhance`
-   (Build reports). The navbar link colours above already cover it. */
+   (Build reports). A plain link styled like a navbar item — deliberately
+   NOT a navbar-nav list: DocFX's JS skips building its level-1 navbar
+   list when a <ul> already leads #navbar. */
+a.zh-cross-nav {
+  float: left;
+  padding: 15px;
+  line-height: 20px;
+  color: var(--zh-muted);
+}
+a.zh-cross-nav:hover,
+a.zh-cross-nav:focus {
+  color: var(--zh-amber);
+  background: var(--zh-surface-muted);
+  text-decoration: none;
+}
 
 /* Print: reference pages get printed; give them clean black-on-white. */
 @media print {
