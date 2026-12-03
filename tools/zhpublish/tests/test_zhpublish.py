@@ -476,3 +476,12 @@ class DedupTitleTests(unittest.TestCase):
             "ZhEaIsNsAaBn — Documentations")
         self.assertEqual(_dedup_title("Class Error | ZhEaIsNsAaBn - LayerResponse"),
                          "Class Error | ZhEaIsNsAaBn - LayerResponse")
+
+
+class TitleKeyTests(unittest.TestCase):
+    def test_title_key_ignores_punctuation(self):
+        from zhpublish.docsbuild import _title_key
+        self.assertEqual(_title_key("ZhEaIsNsAaBn SlopThreshold"),
+                         _title_key("ZhEaIsNsAaBn.SlopThreshold"))
+        self.assertNotEqual(_title_key("Style Guide"),
+                            _title_key("ZhEaIsNsAaBn.SlopThreshold"))

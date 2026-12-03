@@ -76,7 +76,7 @@ a.card:hover, a.card:focus-visible { border-color: var(--rose); }
 .pill.pass { background: #1a7f37; } .pill.fail { background: #cf222e; } .pill.skip { background: #6e7781; } .pill.info { background: #1f6feb; }
 a { color: var(--zh-rose-soft, var(--rose)); }
 pre { background: var(--bg-raised); border: 1px solid var(--line); padding: 1rem; overflow: auto; border-radius: .6rem; white-space: pre-wrap; font-size: .84rem; direction: ltr; text-align: left; }
-code { background: var(--bg-card); border-radius: .3rem; padding: .05rem .3rem; font-size: .9em; direction: ltr; }
+code { background: var(--bg-card); border-radius: .3rem; padding: .05rem .3rem; font-size: .9em; direction: ltr; overflow-wrap: anywhere; }
 pre code { background: transparent; padding: 0; }
 /* Tables: scroll wrapper + sticky headers keep wide report tables
    legible on small screens without losing header context. */
@@ -92,6 +92,7 @@ tbody th { position: sticky; inset-inline-start: 0; z-index: 1; }
 footer { margin-top: 40px; font-size: .85rem; color: var(--muted); }
 footer a { color: var(--amber); }
 .layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start; }
+.layout > * { min-width: 0; }
 @media (max-width: 820px) { .layout { grid-template-columns: 1fr; } nav.sidebar { position: static; max-height: none; } }
 nav.sidebar { background: var(--bg-card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font-size: .92rem; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; }
 nav.sidebar ul { list-style: none; padding-inline-start: 14px; margin: 4px 0; }
