@@ -52,10 +52,10 @@ header.brand img { width: 36px; height: 36px; flex: none; border-radius: 8px; }
 header.brand a { color: var(--fg); font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 12px; }
 header.brand a:hover { color: var(--amber); }
 header.brand span { color: var(--faint); font-size: .9rem; }
-nav.cross-nav { margin-inline-start: auto; display: flex; gap: 8px; flex-wrap: wrap; }
-nav.cross-nav a { padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; font-weight: 600; font-size: .9rem; }
-nav.cross-nav a:hover { border-color: var(--rose); color: var(--fg); }
-nav.cross-nav a[aria-current="page"] { color: var(--amber); border-color: var(--amber); }
+nav.cross-nav { margin-inline-start: auto; display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+nav.cross-nav a { padding: 5px 14px; font-weight: 600; font-size: .9rem; color: var(--muted); }
+nav.cross-nav a:hover { color: var(--fg); background: var(--bg-raised); }
+nav.cross-nav a[aria-current="page"] { color: var(--amber); background: color-mix(in srgb, var(--amber) 16%, transparent); }
 .rule { height: 3px; border: 0; border-radius: 2px; margin: 0 0 24px; background: linear-gradient(90deg, var(--amber), var(--orange), var(--rose), var(--rose-deep)); }
 h1 { font-size: 1.6rem; margin: 0 0 6px; }
 h2 { font-size: 1.25rem; margin: 1.6em 0 .5em; }

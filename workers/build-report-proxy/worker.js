@@ -238,10 +238,10 @@ async function renderIndex( env ) {
   header.brand a { color:var(--zh-text); font-weight:700; text-decoration:none; display:inline-flex; align-items:center; gap:12px; }
   header.brand a:hover { color:var(--zh-amber); }
   header.brand span { color:var(--zh-faint); font-size:.9rem; }
-  nav.cross-nav { margin-inline-start:auto; display:flex; gap:8px; flex-wrap:wrap; }
-  nav.cross-nav a { padding:4px 12px; border:1px solid var(--zh-line); border-radius:999px; font-weight:600; font-size:.9rem; }
-  nav.cross-nav a:hover { border-color:var(--zh-rose); color:var(--zh-text); }
-  nav.cross-nav a[aria-current="page"] { color:var(--zh-amber); border-color:var(--zh-amber); }
+  nav.cross-nav { margin-inline-start:auto; display:inline-flex; border:1px solid var(--zh-line); border-radius:999px; overflow:hidden; }
+  nav.cross-nav a { padding:5px 14px; font-weight:600; font-size:.9rem; color:var(--zh-muted); }
+  nav.cross-nav a:hover { color:var(--zh-text); background:var(--zh-surface-muted); }
+  nav.cross-nav a[aria-current="page"] { color:var(--zh-amber); background:color-mix(in srgb, var(--zh-amber) 16%, transparent); }
   .rule { height:3px; border:0; border-radius:2px; margin:0 0 28px; background:var(--zh-gradient); }
   h1 { margin:0 0 4px; font-size:24px; }
   .muted { color:var(--zh-muted); }

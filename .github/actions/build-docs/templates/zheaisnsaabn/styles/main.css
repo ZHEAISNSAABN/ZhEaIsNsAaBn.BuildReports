@@ -9,9 +9,15 @@
    or higher specificity - a bare element selector is not enough. */
 
 /* ---- Navbar ---- */
+/* Dark bar with the Sunset gradient as a bottom rule — the same header identity
+   as the site, the report pages, and the docs hub. (The navbar used to be
+   painted with the full gradient; combined with the level-2 list below it
+   washed the whole header out.) */
 .navbar {
-  background: var(--zh-gradient);
+  background: var(--zh-surface);
   border: none;
+  border-bottom: 2px solid transparent;
+  border-image: var(--zh-gradient) 1;
 }
 
 /* The logo is the 64px ribbon; without a size rule it renders at its natural size
@@ -27,13 +33,66 @@
 
 .navbar .navbar-brand,
 .navbar .navbar-nav > li > a {
-  color: var(--zh-on-accent);
+  color: var(--zh-text);
 }
 
 .navbar .navbar-nav > li > a:hover,
 .navbar .navbar-nav > li > a:focus {
-  color: var(--zh-on-accent);
-  background: rgba(0, 0, 0, .12);
+  color: var(--zh-amber);
+  background: var(--zh-surface-muted);
+}
+
+/* DocFX nests the level-2 TOC inside navbar items (e.g. every API type under
+   "API Reference"). Nothing hid it, so it rendered expanded inline and
+   stretched the navbar to the height of the whole list. Show it as a
+   dropdown panel on hover/focus instead. */
+.navbar-nav > li {
+  position: relative;
+}
+.navbar-nav .level2 {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 250px;
+  max-height: 70vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 8px 0;
+  list-style: none;
+  background: var(--zh-surface);
+  border: 1px solid var(--zh-line);
+  border-radius: 0 0 10px 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
+  z-index: 1000;
+}
+.navbar-nav > li:hover .level2,
+.navbar-nav > li:focus-within .level2 {
+  display: block;
+}
+.navbar-nav .level2 > li > a {
+  display: block;
+  padding: 5px 16px;
+  color: var(--zh-muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.navbar-nav .level2 > li > a:hover,
+.navbar-nav .level2 > li.active > a {
+  color: var(--zh-rose);
+  background: var(--zh-surface-muted);
+  text-decoration: none;
+}
+/* Collapsed (mobile) navbar: the level-2 list expands inline in the menu. */
+#autocollapse.collapsed .navbar-nav .level2 {
+  position: static;
+  display: block;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 0 0 0 18px;
 }
 
 /* Navbar search box: Bootstrap's .form-control is white. */
