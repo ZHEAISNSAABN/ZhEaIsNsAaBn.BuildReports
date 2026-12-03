@@ -228,7 +228,7 @@ async function renderIndex( env ) {
 <title>Build reports</title>
 <link rel="icon" href="https://hassanragai.dev/uikit/brand/logo/favicon.ico" sizes="48x48">
 <link rel="icon" type="image/png" sizes="32x32" href="https://hassanragai.dev/uikit/brand/logo/ribbon-32.png">
-<link rel="apple-touch-icon" href="https://hassanragai.dev/uikit/brand/logo/ribbon-256.png">
+<link rel="apple-touch-icon" href="https://hassanragai.dev/uikit/brand/logo/ribbon-tile-180.png">
 <link rel="stylesheet" href="https://hassanragai.dev/uikit/themes/sunset.css">
 <style>
   body { margin:0; font:15px/1.5 system-ui, sans-serif; }
