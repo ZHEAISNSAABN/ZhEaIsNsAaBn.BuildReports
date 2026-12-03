@@ -25,7 +25,7 @@ import sys
 from . import badges as badges_mod
 from . import sonar as sonar_mod
 from .coverage_parse import parse_coverage_percent
-from .theme import brand_header, not_found_page, page, pill, switcher
+from .theme import brand_header, docs_url, not_found_page, page, pill, switcher
 
 STATUSES = ("pass", "fail", "skip", "info")
 
@@ -59,12 +59,14 @@ def _copy_dir(src, dest):
 
 def _report_page(project_name, report, body_html):
     status = normalize_status(report.get("status"))
+    title = report.get("title", report.get("slug", "Report"))
     body = f"""{brand_header("BuildReports")}
-    <h1>{html.escape(report.get("title", report.get("slug", "Report")))}</h1>
+    <h1>{html.escape(title)}</h1>
     <p>{pill(status)} <span class="meta">{html.escape(project_name)}</span></p>
 {body_html}
-    <p><a href="../">Back to reports</a></p>"""
-    return page(f"{report.get('title', 'Report')} — {project_name}", body)
+    <p><a href="../">Back to reports</a> · <a href="{docs_url(project_name)}">Documentation</a></p>"""
+    description = report.get("summary") or f"{title} report for {project_name}."
+    return page(f"{title} — {project_name}", body, description=description)
 
 
 def _wrap_html_file(content):
@@ -209,6 +211,10 @@ def build_reports(*, manifest_path, out_dir, coverage_dir=None, coverage_file=No
             '      <li><a class="card" href="allure/"><strong>Allure</strong> '
             f'{pill("info", "test report")}<span class="summary">Allure test report for this run</span></a></li>')
 
+    cards.append(
+        f'      <li><a class="card" href="{docs_url(name)}"><strong>Documentation</strong> '
+        f'{pill("info", "docs")}<span class="summary">Guides and API reference for {html.escape(name)}</span></a></li>')
+
     badge_row = "".join(f'<img alt="{html.escape(s)}" src="badges/{html.escape(s)}.svg">' for s in badge_slugs)
     meta_bits = []
     if version:
@@ -228,7 +234,10 @@ def build_reports(*, manifest_path, out_dir, coverage_dir=None, coverage_file=No
 {chr(10).join(cards)}
     </ul>
 {footer}"""
-    (out / "index.html").write_text(page(f"{name} reports", body), encoding="utf-8")
+    (out / "index.html").write_text(page(
+        f"{name} reports", body,
+        description=f"Build reports for {name}: unit tests, coverage and SonarQube "
+                    f"results for the latest {branch} run."), encoding="utf-8")
     (out / "404.html").write_text(not_found_page("BuildReports"), encoding="utf-8")
 
     result = {"site-dir": str(out),

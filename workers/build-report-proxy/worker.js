@@ -192,6 +192,13 @@ async function renderIndex( env ) {
         const versionLinks = project.versions
             .map( v => `<a href="${Base}/${slug}/prod/${esc( v.version )}/">${esc( v.version )}</a>` )
             .join( " " );
+        // Cross-link to the package documentation (short name = id without
+        // the ZhEaIsNsAaBn. prefix, case kept, as published under /Documentations/).
+        const shortName = String( project.name ?? "" ).startsWith( "ZhEaIsNsAaBn." )
+            ? String( project.name ).slice( "ZhEaIsNsAaBn.".length ) : "";
+        const docsHref = shortName
+            ? `https://hassanragai.dev/Documentations/${esc( shortName )}/`
+            : "https://hassanragai.dev/Documentations/";
         return `
       <div class="card">
         <a class="card-main" href="${Base}/${slug}/">
@@ -200,6 +207,7 @@ async function renderIndex( env ) {
           <p>Prod · <code>${esc( String( prod.commit ?? "" ).slice( 0, 7 ) )}</code></p>
           <p class="muted">Updated ${updated}</p>
         </a>
+        <p class="branches"><a href="${docsHref}">Documentation</a></p>
         ${branchLinks ? `<p class="branches">${branchLinks}</p>` : ""}
         ${versionLinks ? `<p class="versions">Versions: ${versionLinks}</p>` : ""}
       </div>`;
@@ -216,6 +224,7 @@ async function renderIndex( env ) {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#15121A">
+<meta name="description" content="Test, coverage and SonarQube build reports for each ZhEaIsNsAaBn project.">
 <title>Build reports</title>
 <link rel="icon" href="https://hassanragai.dev/uikit/brand/logo/favicon.ico" sizes="48x48">
 <link rel="icon" type="image/png" sizes="32x32" href="https://hassanragai.dev/uikit/brand/logo/ribbon-32.png">
@@ -229,6 +238,10 @@ async function renderIndex( env ) {
   header.brand a { color:var(--zh-text); font-weight:700; text-decoration:none; display:inline-flex; align-items:center; gap:12px; }
   header.brand a:hover { color:var(--zh-amber); }
   header.brand span { color:var(--zh-faint); font-size:.9rem; }
+  nav.cross-nav { margin-inline-start:auto; display:flex; gap:8px; flex-wrap:wrap; }
+  nav.cross-nav a { padding:4px 12px; border:1px solid var(--zh-line); border-radius:999px; font-weight:600; font-size:.9rem; }
+  nav.cross-nav a:hover { border-color:var(--zh-rose); color:var(--zh-text); }
+  nav.cross-nav a[aria-current="page"] { color:var(--zh-amber); border-color:var(--zh-amber); }
   .rule { height:3px; border:0; border-radius:2px; margin:0 0 28px; background:var(--zh-gradient); }
   h1 { margin:0 0 4px; font-size:24px; }
   .muted { color:var(--zh-muted); }
@@ -262,6 +275,7 @@ async function renderIndex( env ) {
   <header class="brand">
     <a href="https://hassanragai.dev/"><img src="https://hassanragai.dev/uikit/brand/logo/ribbon-128.png" alt="" width="36" height="36">hassanragai.dev</a>
     <span>/ BuildReports</span>
+    <nav class="cross-nav" aria-label="Sites"><a href="https://hassanragai.dev/BuildReports/" aria-current="page">Build reports</a><a href="https://hassanragai.dev/Documentations/">Documentations</a></nav>
   </header>
   <hr class="rule">
   <h1>Build reports</h1>

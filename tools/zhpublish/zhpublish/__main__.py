@@ -1,12 +1,13 @@
-"""zhpublish CLI: python3 -m zhpublish <reports|docs|facts> ..."""
+"""zhpublish CLI: python3 -m zhpublish <reports|docs|facts|enhance> ..."""
 import argparse
 import sys
 
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    # Import only the chosen subcommand's module: facts must run without the
-    # Markdown dependency installed (deploy-site only needs registry facts).
+    # Import only the chosen subcommand's module: facts and enhance must run
+    # without the Markdown dependency installed (deploy-site only needs
+    # registry facts; enhance post-processes DocFX output with the stdlib).
     command = argv[0] if argv else ""
     if command == "reports":
         from . import reports as module
@@ -14,9 +15,11 @@ def main(argv=None):
         from . import docsbuild as module
     elif command == "facts":
         from . import facts as module
+    elif command == "enhance":
+        from . import enhance as module
     else:
         parser = argparse.ArgumentParser(prog="zhpublish")
-        parser.add_argument("command", choices=["reports", "docs", "facts"])
+        parser.add_argument("command", choices=["reports", "docs", "facts", "enhance"])
         parser.parse_args(argv)
         return 2
 
@@ -35,7 +38,10 @@ def main(argv=None):
             src_dir=args.src, out_dir=args.out, title=args.title, branch=args.branch,
             commit=args.commit, toc_path=args.toc,
             clean=str(args.clean).lower() != "false",
-            guides_prefix=args.guides_prefix, switcher_base=args.switcher_base)
+            guides_prefix=args.guides_prefix, switcher_base=args.switcher_base,
+            reports_url=args.reports_url)
+    elif command == "enhance":
+        module.enhance_site(args.dir, reports_url=args.reports_url)
     else:
         return module.run_facts(args)
     return 0

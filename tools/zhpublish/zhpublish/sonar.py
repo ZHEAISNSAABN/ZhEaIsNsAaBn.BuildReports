@@ -94,7 +94,8 @@ def render_sonar_index(summary, *, project_name, sonar_server_url=None, error=No
     <p>{pill("fail", "FAIL")} The SonarQube summary could not be fetched for this run.</p>
     <pre>{html.escape(error)}</pre>
     <p class="meta">Static copy published with the build reports; the analysis itself lives in SonarQube.</p>"""
-        return page(f"SonarQube — {project_name}", body)
+        return page(f"SonarQube — {project_name}", body,
+                    description=f"SonarQube quality gate, badges and measures for {project_name}.")
 
     gate = summary.get("gate") or "NONE"
     measures = summary.get("measures") or {}
@@ -124,7 +125,8 @@ def render_sonar_index(summary, *, project_name, sonar_server_url=None, error=No
     <p class="badges">{badge_imgs}</p>
     <div class="table-wrap" tabindex="0" role="region" aria-label="SonarQube measures"><table><caption class="visually-hidden">SonarQube measures</caption><thead><tr><th scope="col">Measure</th><th scope="col">Value</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>
     <p class="meta">Static copy of the SonarQube analysis for this commit, published with the build reports.{server_link}</p>"""
-    return page(f"SonarQube — {project_name}", body)
+    return page(f"SonarQube — {project_name}", body,
+                    description=f"SonarQube quality gate, badges and measures for {project_name}.")
 
 
 def write_sonar_site(out_dir, *, project, fetch=None, env=None):

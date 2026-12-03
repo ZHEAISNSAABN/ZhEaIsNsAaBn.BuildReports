@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from zhpublish import badges, coverage_parse, docsbuild, facts, reports, sonar  # noqa: E402
+from zhpublish import badges, coverage_parse, docsbuild, enhance, facts, reports, sonar, theme  # noqa: E402
 
 FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures"
 
@@ -171,6 +171,44 @@ class DocsTests(unittest.TestCase):
         self.assertIn("#1a7f37", page)
         self.assertNotIn("#2ea44f", page)
 
+    def test_page_meta_description(self):
+        with_desc = theme.page("T", "<h1>Hi</h1>", description="A sample page.")
+        self.assertIn('<meta name="description" content="A sample page.">', with_desc)
+        without = theme.page("T", "<h1>Hi</h1>")
+        self.assertNotIn('name="description"', without)
+
+    def test_brand_header_cross_navigation(self):
+        reports_header = theme.brand_header("BuildReports")
+        self.assertIn('class="cross-nav"', reports_header)
+        self.assertIn('<a href="https://hassanragai.dev/BuildReports/" aria-current="page">Build reports</a>',
+                      reports_header)
+        self.assertIn('<a href="https://hassanragai.dev/Documentations/">Documentations</a>',
+                      reports_header)
+        docs_header = theme.brand_header("Documentations")
+        self.assertIn('<a href="https://hassanragai.dev/Documentations/" aria-current="page">Documentations</a>',
+                      docs_header)
+        self.assertIn('<a href="https://hassanragai.dev/BuildReports/">Build reports</a>', docs_header)
+
+    def test_docs_and_reports_urls(self):
+        self.assertEqual(theme.docs_url("ZhEaIsNsAaBn.LayerResponse"),
+                         "https://hassanragai.dev/Documentations/LayerResponse/")
+        self.assertEqual(theme.docs_url("Something else"), theme.DOCS_HUB)
+        self.assertEqual(theme.reports_url("SlopThreshold"),
+                         "https://hassanragai.dev/BuildReports/slopthreshold/")
+        self.assertEqual(theme.reports_url(""), theme.REPORTS_HUB)
+
+    def test_duplicate_h1_dropped(self):
+        html_text, tokens = docsbuild.render_markdown(
+            "# My Title\n\nIntro paragraph that is long enough to describe.\n\n## Section\n\nBody.\n")
+        html_text, tokens = docsbuild.drop_duplicate_h1(html_text, tokens, "My Title")
+        self.assertNotIn("<h1", html_text)
+        toc = docsbuild.toc_html(tokens)
+        self.assertIn("Section", toc)
+        self.assertNotIn("My Title", toc)
+        kept_html, _ = docsbuild.drop_duplicate_h1(
+            *docsbuild.render_markdown("# Other\n\nText.\n"), "My Title")
+        self.assertIn("<h1", kept_html)
+
     def test_toc_yml_parse(self):
         nodes = docsbuild.parse_toc_yml((FIXTURES / "sample-docs" / "toc.yml").read_text())
         self.assertEqual(nodes[0]["name"], "Home")
@@ -185,6 +223,11 @@ class DocsTests(unittest.TestCase):
             self.assertIn('href="guide/getting-started.html"', index)
             self.assertIn('class="admonition note"', index)
             self.assertIn("codehilite", index)
+            # MWG pass: one H1 only, meta description, cross-navigation.
+            self.assertEqual(index.count("<h1>"), 1)
+            self.assertIn('<meta name="description"', index)
+            self.assertIn('class="cross-nav"', index)
+            self.assertIn('href="https://hassanragai.dev/BuildReports/">Build reports</a>', index)
             search = json.loads((out / "search.json").read_text())
             self.assertEqual(len(search), 4)
             self.assertTrue(all(set(e) == {"title", "url", "headings", "text"} for e in search))
@@ -203,7 +246,8 @@ class DocsTests(unittest.TestCase):
             docsbuild.build_docs(src_dir=src, out_dir=out, title="Sample docs",
                                  branch="Dev", commit="abc1234def")
             index = (out / "index.html").read_text()
-            self.assertLess(index.index("Advanced"), index.index("Getting started"))
+            nav = index[index.index('class="sidebar"'):]
+            self.assertLess(nav.index("Advanced"), nav.index("Getting started"))
 
 
 def _fixture_fetch(url, token):
@@ -304,6 +348,11 @@ class ReportsTests(unittest.TestCase):
             self.assertIn('pill fail', index)
             self.assertIn("87.5%", index)
             self.assertIn("badges/gate.svg", index)
+            # MWG pass: meta description, cross-navigation, Documentation card.
+            self.assertIn('<meta name="description" content="Build reports for ZhEaIsNsAaBn.Sample', index)
+            self.assertIn('class="cross-nav"', index)
+            self.assertIn('href="https://hassanragai.dev/Documentations/Sample/"', index)
+            self.assertIn("<strong>Documentation</strong>", index)
             self.assertTrue((out / "badges" / "coverage.json").exists())
             self.assertTrue((out / "404.html").exists())
             lint = (out / "lint" / "index.html").read_text()
@@ -333,6 +382,72 @@ class ReportsTests(unittest.TestCase):
         self.assertEqual(reports.overall_status({}, [{"status": "fail"}]), "fail")
         self.assertEqual(reports.overall_status({"status": "failed"}, []), "fail")
         self.assertEqual(reports.overall_status({}, [{"status": "pass"}]), "pass")
+
+
+DOCFX_PAGE = """<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+<title>ZhEaIsNsAaBn — Documentations | ZhEaIsNsAaBn — Documentations </title>
+<meta name="viewport" content="width=device-width">
+<meta name="title" content="ZhEaIsNsAaBn — Documentations | ZhEaIsNsAaBn — Documentations ">
+</head>
+<body data-spy="scroll" data-target="#affix" data-offset="120">
+<nav id="autocollapse" class="navbar navbar-inverse ng-scope" role="navigation">
+<div class="collapse navbar-collapse" id="navbar">
+<form class="navbar-form navbar-right" role="search" id="search"></form>
+</div>
+</nav>
+<article class="content wrap" id="_content" data-uid="Sample">
+<h1>Sample</h1>
+<p>The result of a fallible operation that returns a value: success with Result, or failure with Errors.</p>
+<table class="table table-bordered table-condensed">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody><tr><td>Value</td><td>The carried value.</td></tr></tbody>
+</table>
+<table class="table"><tr><th>Key</th></tr><tr><td>1</td></tr></table>
+</article>
+<footer><div class="footer">Generated by DocFX</div></footer>
+</body>
+</html>
+"""
+
+
+class EnhanceTests(unittest.TestCase):
+    def test_docfx_page_enhanced(self):
+        out = enhance.enhance_html_text(DOCFX_PAGE, reports_url="https://hassanragai.dev/BuildReports/sample/")
+        self.assertIn('<html lang="en">', out)
+        self.assertNotIn("X-UA-Compatible", out)
+        self.assertIn('content="width=device-width, initial-scale=1, viewport-fit=cover"', out)
+        self.assertIn('<meta name="theme-color" content="#15121A">', out)
+        self.assertIn("<title>ZhEaIsNsAaBn — Documentations</title>", out)
+        self.assertIn('content="ZhEaIsNsAaBn — Documentations"', out)
+        self.assertIn('<meta name="description" content="The result of a fallible operation', out)
+        self.assertNotIn("data-spy", out)
+        self.assertIn('class="skip-link" href="#_content"', out)
+        self.assertIn('id="_content" tabindex="-1" role="main"', out)
+        self.assertIn('class="nav navbar-nav zh-cross-nav"', out)
+        self.assertIn('href="https://hassanragai.dev/BuildReports/sample/">Build reports</a>', out)
+        self.assertEqual(out.count('class="table-wrap"'), 2)
+        self.assertIn('<th scope="col">Name</th>', out)
+        self.assertIn('<th scope="col">Key</th>', out)
+
+    def test_enhance_idempotent_and_skips_fragments(self):
+        once = enhance.enhance_html_text(DOCFX_PAGE)
+        twice = enhance.enhance_html_text(once)
+        self.assertEqual(once, twice)
+        fragment = '<div class="toc"><ul><li>Home</li></ul></div>'
+        self.assertEqual(enhance.enhance_html_text(fragment), fragment)
+
+    def test_enhance_site_skips_toc_fragment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "index.html").write_text(DOCFX_PAGE)
+            (root / "toc.html").write_text("<div>toc</div>")
+            changed = enhance.enhance_site(root)
+            self.assertEqual(changed, 1)
+            self.assertEqual((root / "toc.html").read_text(), "<div>toc</div>")
 
 
 if __name__ == "__main__":

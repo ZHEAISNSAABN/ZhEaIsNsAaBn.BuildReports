@@ -43,6 +43,10 @@ inputs:
     description: Base URL for the branch switcher (markdown mode)
     required: false
     default: 'https://hassanragai.dev/Documentations'
+  reports-url:
+    description: BuildReports URL linked from the docs (package reports page, or the hub)
+    required: false
+    default: 'https://hassanragai.dev/BuildReports/'
   docfx-config:
     description: Path to docfx.json (docfx mode)
     required: false
@@ -63,7 +67,6 @@ runs:
   using: composite
   steps:
     - name: Setup Python
-      if: inputs.mode == 'markdown'
       uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
       with:
         python-version: '3.12'
@@ -91,9 +94,10 @@ runs:
         CLEAN: ${{ inputs.clean }}
         GUIDES_PREFIX: ${{ inputs.guides-prefix }}
         SWITCHER_BASE: ${{ inputs.switcher-base }}
+        REPORTS_URL: ${{ inputs.reports-url }}
       run: |
         PY="$(command -v python3 || command -v python)"
-        args=(docs --src "$SRC" --out "$OUT_DIR" --title "$TITLE" --branch "$BRANCH" --commit "$COMMIT" --clean "$CLEAN" --guides-prefix "$GUIDES_PREFIX" --switcher-base "$SWITCHER_BASE")
+        args=(docs --src "$SRC" --out "$OUT_DIR" --title "$TITLE" --branch "$BRANCH" --commit "$COMMIT" --clean "$CLEAN" --guides-prefix "$GUIDES_PREFIX" --switcher-base "$SWITCHER_BASE" --reports-url "$REPORTS_URL")
         [ -n "$TOC" ] && args+=(--toc "$TOC")
         PYTHONPATH="$TOOL_DIR" "$PY" -m zhpublish "${args[@]}"
 
@@ -122,3 +126,14 @@ runs:
       env:
         DOCFX_CONFIG: ${{ inputs.docfx-config }}
       run: dotnet tool run docfx "$DOCFX_CONFIG"
+
+    - name: Enhance DocFX output (MWG post-processing)
+      if: inputs.mode == 'docfx'
+      shell: bash
+      env:
+        TOOL_DIR: ${{ github.action_path }}/../../../tools/zhpublish
+        OUT_DIR: ${{ inputs.out-dir }}
+        REPORTS_URL: ${{ inputs.reports-url }}
+      run: |
+        PY="$(command -v python3 || command -v python)"
+        PYTHONPATH="$TOOL_DIR" "$PY" -m zhpublish enhance --dir "$OUT_DIR" --reports-url "$REPORTS_URL"
