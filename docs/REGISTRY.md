@@ -71,15 +71,20 @@ never read each other, and no repo reads another repo at all.
 | Key | Written by | When |
 |---|---|---|
 | `docs:dev` / `docs:uat` / `docs:prod` | the docs repo | Every hub run for that branch |
-| `docs:pkg:<slug>:dev` / `:uat` / `:prod` | the package repo | Every API-docs run for that branch |
-| `docs:pkg:<slug>:prod:<version>` | the package repo | Every Prod API-docs run, for the package version it ships (e.g. `0.9.0`) |
+| `docs:repo:<repo>:pkg:<slug>:dev` / `:uat` / `:prod` | the package repo | Every API-docs run for that branch |
+| `docs:repo:<repo>:pkg:<slug>:prod:<version>` | the package repo | Every Prod API-docs run, for the package version it ships (e.g. `0.9.0`) |
+| `docs:pkg:<slug>:...` (legacy) | the package repo | Pre-repo keys; read as fallback until the repo republishes with a `repo` input |
 
-- `<slug>` is the package short name, lowercased — the package id without the
-  `ZhEaIsNsAaBn.` prefix (`layerresponse`, `apiresponses`). The public URL uses the
-  short name with its normal casing (`/Documentations/LayerResponse/`); the Worker
-  matches it case-insensitively.
-- Value: `{"origin":"https://<branch>.<project>.pages.dev","branch":"Prod","commit":"...","status":"passed","updatedAt":"...","package":"LayerResponse"}` — same fields as the reports entries, plus `package` (the display name) on the package keys. The hub keys carry no `package`. Package values may also carry `description` (one paragraph, from the repo's publish-docs `description` input) — the hub landing shows it.
-- **The hub Packages list is generated from this registry.** The hub index carries a `<div id="zh-packages">` placeholder; the Documentations Worker fills it (and appends the package links to the hub sidebar nav) from the `docs:pkg:*` keys on every hub page serve. A package appears the moment its repo registers — no hub rebuild, no manual hub edit. Entries sort by display name; the description comes from the Prod entry, else any branch's.
+- `<repo>` is the owning repo's slug, lowercased (`essentials`); `<slug>` is the
+  package short name, lowercased — the package id without the `ZhEaIsNsAaBn.`
+  prefix (`layerresponse`, `apiresponses`). The public URL is repo-first with
+  normal casing (`/Documentations/Essentials/LayerResponse/`); the Worker matches
+  both segments case-insensitively. A repo whose only package carries the repo's
+  own slug collapses (`/Documentations/SlopThreshold/` serves the package).
+- Value: `{"origin":"https://<branch>.<project>.pages.dev","branch":"Prod","commit":"...","status":"passed","updatedAt":"...","package":"LayerResponse","repo":"essentials","repoName":"ZhEaIsNsAaBn.Essentials"}` — same fields as the reports entries, plus `package` (the display name) and, on repo keys, `repo` + `repoName`. The hub keys carry neither. Package values may also carry `description` (one paragraph, from the repo's publish-docs `description` input) — the hub landing shows it.
+- **The hub Packages list is generated from this registry.** The hub index carries a `<div id="zh-packages">` placeholder; the Documentations Worker fills it (and appends the package links to the hub sidebar nav) from the package keys on every hub page serve, grouped by repo. A package appears the moment its repo registers — no hub rebuild, no manual hub edit. Repos and entries sort by display name; the description comes from the Prod entry, else any branch's. `/Documentations/<Repo>/` renders that repo's package index from the same registry.
+
+Legacy flat `/Documentations/<Package>/...` URLs 301 to the repo-first URL once the package's repo is registered; pre-repo keys serve flat until then.
 
 The hub has no version snapshots — versions live on the package sites, where the
 package release that triggered them is known.
@@ -91,9 +96,10 @@ package release that triggered them is known.
   (version looks like `0.9.0`) → that Prod version. Anything else is a content path
   under Prod. `/BuildReports/` renders the index from all `project:*` keys.
 - **Documentations:** `/Documentations/` → hub Prod docs, falling back to Dev.
-  `/dev/`, `/uat/`, `/prod/` → that hub branch. `/Documentations/<Package>/` →
-  that package's Prod API docs (short name, case-insensitive), `/<Package>/dev|uat|prod/`
-  → that package branch, `/<Package>/prod/<version>/` (version looks like `0.9.0`) →
+  `/dev/`, `/uat/`, `/prod/` → that hub branch. `/Documentations/<Repo>/` → that
+  repo's package index. `/Documentations/<Repo>/<Package>/` → that package's Prod
+  API docs (case-insensitive), `/<Repo>/<Package>/dev|uat|prod/`
+  → that package branch, `/<Repo>/<Package>/prod/<version>/` (version looks like `0.9.0`) →
   that package Prod version. Any other first segment is a hub guide page under Prod.
   `/versions/` renders the hub branches plus every package's branches and versions.
 

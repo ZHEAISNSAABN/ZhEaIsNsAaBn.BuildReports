@@ -95,6 +95,17 @@ class FactsTests(unittest.TestCase):
             branch="Prod", version="0.9.0", status="passed", name="ZhEaIsNsAaBn.LayerResponse",
             package="LayerResponse", commit="abc123", updated_at="2026-12-02T00:00:00Z")
         self.assertEqual(result["branch-key"], "docs:pkg:layerresponse:prod")
+        self.assertNotIn("repo", result["_branch_value"])
+
+    def test_docs_pkg_repo_keys(self):
+        result = facts.compute_facts(
+            registry="docs-pkg", slug="layerresponse", pages_project="zheaisnsaabn-docs-layerresponse",
+            branch="Prod", version="0.9.0", status="passed", name="ZhEaIsNsAaBn.LayerResponse",
+            commit="abc", package="LayerResponse", repo="essentials", repo_name="ZhEaIsNsAaBn.Essentials")
+        self.assertEqual(result["branch-key"], "docs:repo:essentials:pkg:layerresponse:prod")
+        self.assertEqual(result["version-key"], "docs:repo:essentials:pkg:layerresponse:prod:0.9.0")
+        self.assertEqual(result["_branch_value"]["repo"], "essentials")
+        self.assertEqual(result["_branch_value"]["repoName"], "ZhEaIsNsAaBn.Essentials")
         self.assertEqual(result["version-branch"], "v-layerresponse-0-9-0")
         self.assertEqual(result["version-origin"],
                          "https://v-layerresponse-0-9-0.zheaisnsaabn-docs-layerresponse.pages.dev")

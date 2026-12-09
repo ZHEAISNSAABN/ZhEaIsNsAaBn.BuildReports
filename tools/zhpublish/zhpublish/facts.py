@@ -41,7 +41,8 @@ def version_origin(pages_project, registry, slug, version):
 
 
 def compute_facts(*, registry, slug, pages_project, branch, version, status, name,
-                  commit, package=None, description="", legacy_key=False, updated_at=None):
+                  commit, package=None, description="", repo="", repo_name="",
+                  legacy_key=False, updated_at=None):
     branch = canonical_branch(branch)
     lower = branch.lower()
     slug = str(slug).strip().lower()
@@ -59,13 +60,27 @@ def compute_facts(*, registry, slug, pages_project, branch, version, status, nam
         version_value = {"name": name, "slug": slug, "origin": v_origin, "branch": "Prod",
                          "commit": commit, "status": status, "updatedAt": updated_at}
     elif registry == "docs-pkg":
-        branch_key = f"docs:pkg:{slug}:{lower}"
-        version_key = f"docs:pkg:{slug}:prod:{version}"
+        repo_slug = str(repo).strip().lower()
+        if repo_slug:
+            # Repo-first registry keys (docs/REGISTRY.md): the Worker routes
+            # /Documentations/<Repo>/<Package>/ from these.
+            branch_key = f"docs:repo:{repo_slug}:pkg:{slug}:{lower}"
+            version_key = f"docs:repo:{repo_slug}:pkg:{slug}:prod:{version}"
+        else:
+            # Pre-repo callers keep the flat keys; the Worker reads them as
+            # fallback until the repo republishes with a repo input.
+            branch_key = f"docs:pkg:{slug}:{lower}"
+            version_key = f"docs:pkg:{slug}:prod:{version}"
         legacy = ""
         branch_value = {"origin": origin, "branch": branch, "commit": commit,
                         "status": status, "updatedAt": updated_at, "package": package or name}
         version_value = {"origin": v_origin, "branch": "Prod", "commit": commit,
                          "status": status, "updatedAt": updated_at, "package": package or name}
+        if repo_slug:
+            branch_value["repo"] = repo_slug
+            version_value["repo"] = repo_slug
+            branch_value["repoName"] = repo_name or repo_slug
+            version_value["repoName"] = repo_name or repo_slug
         if description:
             # Shown on the Documentations hub landing, which the Worker
             # generates from the registry; absent until a repo republishes
@@ -106,7 +121,7 @@ def run_facts(args):
         registry=args.registry, slug=args.slug, pages_project=args.pages_project,
         branch=args.branch, version=args.version, status=args.status, name=args.name,
         commit=args.commit, package=args.package, description=args.description,
-        legacy_key=args.legacy_key)
+        repo=args.repo, repo_name=args.repo_name, legacy_key=args.legacy_key)
     out_dir = pathlib.Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "kv-branch.json").write_text(json.dumps(facts["_branch_value"]), encoding="utf-8")
@@ -140,6 +155,8 @@ def add_arguments(parser):
     parser.add_argument("--name", required=True)
     parser.add_argument("--package", default=None)
     parser.add_argument("--description", default="")
+    parser.add_argument("--repo", default="")
+    parser.add_argument("--repo-name", default="")
     parser.add_argument("--commit", required=True)
     parser.add_argument("--legacy-key", action="store_true")
     parser.add_argument("--out-dir", required=True)

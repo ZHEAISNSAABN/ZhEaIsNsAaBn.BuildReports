@@ -33,6 +33,14 @@ inputs:
     description: One-paragraph package description shown on the Documentations hub (docs-pkg only)
     required: false
     default: ''
+  repo:
+    description: Owning repo slug for repo-first docs keys (docs-pkg only, e.g. essentials)
+    required: false
+    default: ''
+  repo-name:
+    description: Owning repo display name (docs-pkg only, e.g. ZhEaIsNsAaBn.Essentials)
+    required: false
+    default: ''
   version:
     description: Package version this run ships (Prod version snapshots)
     required: true
@@ -107,6 +115,8 @@ runs:
         NAME: ${{ inputs.name }}
         PACKAGE: ${{ inputs.package }}
         DESCRIPTION: ${{ inputs.description }}
+        REPO: ${{ inputs.repo }}
+        REPO_NAME: ${{ inputs.repo-name }}
         COMMIT: ${{ inputs.commit }}
         LEGACY_KEY: ${{ inputs.legacy-key }}
       run: |
@@ -117,6 +127,8 @@ runs:
         args=(facts --registry "$REGISTRY" --slug "$SLUG" --pages-project "$PAGES_PROJECT" --branch "$BRANCH" --version "$VERSION" --status "$STATUS" --name "$NAME" --commit "$COMMIT" --out-dir "$FACTS_DIR")
         [ -n "$PACKAGE" ] && args+=(--package "$PACKAGE")
         [ -n "$DESCRIPTION" ] && args+=(--description "$DESCRIPTION")
+        [ -n "$REPO" ] && args+=(--repo "$REPO")
+        [ -n "$REPO_NAME" ] && args+=(--repo-name "$REPO_NAME")
         [ "$LEGACY_KEY" = "true" ] && args+=(--legacy-key)
         PYTHONPATH="$TOOL_DIR" "$PY" -m zhpublish "${args[@]}"
 
