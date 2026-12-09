@@ -9,19 +9,26 @@
 // Neither repo knows the other's Pages site; the Worker learns every deployment from
 // the DOCS KV registry:
 //
-//   hub:     docs:<branch>                       e.g. docs:dev
-//   package: docs:pkg:<slug>:<branch>            e.g. docs:pkg:layerresponse:dev
-//   package: docs:pkg:<slug>:prod:<version>      e.g. docs:pkg:layerresponse:prod:0.9.0
+//   hub:     docs:<branch>                                  e.g. docs:dev
+//   package: docs:repo:<repo>:pkg:<slug>:<branch>          e.g. docs:repo:essentials:pkg:layerresponse:dev
+//   package: docs:repo:<repo>:pkg:<slug>:prod:<version>    e.g. docs:repo:essentials:pkg:layerresponse:prod:0.9.0
+//   legacy:  docs:pkg:<slug>:<branch> (pre-repo keys, read as fallback until the
+//            package repo republishes with a repo input)
 //   value = {"origin":"https://...pages.dev","branch":"Dev","commit":"...","status":"passed",
-//            "updatedAt":"...","package":"LayerResponse"}
+//            "updatedAt":"...","package":"LayerResponse","repo":"essentials","repoName":"ZhEaIsNsAaBn.Essentials"}
 //
 //   /Documentations/                            → hub Prod docs (fallback Dev)
 //   /Documentations/dev|uat|prod/               → that hub branch
 //   /Documentations/versions/                   → branches + versions index (this Worker)
-//   /Documentations/<Package>/                  → that package's Prod API docs (fallback Dev)
-//   /Documentations/<Package>/dev|uat|prod/     → that package branch
-//   /Documentations/<Package>/prod/<version>/   → that package Prod version
+//   /Documentations/<Repo>/                     → that repo's package index (this Worker)
+//   /Documentations/<Repo>/<Package>/           → that package's Prod API docs (fallback Dev)
+//   /Documentations/<Repo>/<Package>/dev|uat|prod/     → that package branch
+//   /Documentations/<Repo>/<Package>/prod/<version>/   → that package Prod version
+//   /Documentations/<Package>/...               → 301 to the repo-first URL (legacy flat URL)
 //   /Documentations/<path>                      → hub Prod content (a guide page)
+//
+// A repo whose only package carries the repo's own slug (SlopThreshold) collapses:
+// /Documentations/SlopThreshold/ serves the package directly, no doubled segment.
 //
 // The hub landing's Packages list is generated here from the registry: the hub
 // index carries a <div id="zh-packages"> placeholder and this Worker fills it
@@ -63,22 +70,34 @@ export default {
             return proxyTo( entry, parts.slice( 1 ), `${Base}/${parts[ 0 ]}`, url, request, env );
         }
 
-        // A package short name first = that package's site. The package wins over a hub
-        // page of the same name (they never collide in practice: packages are PascalCase
-        // names, hub pages are lowercase guide slugs).
-        const pkg = await resolvePackage( env, seg );
-        if ( pkg ) {
-            const next = ( parts[ 1 ] ?? "" ).toLowerCase();
-            if ( next === "dev" || next === "uat" || next === "prod" ) {
-                const maybeVersion = parts[ 2 ];
-                if ( next === "prod" && maybeVersion !== undefined && VersionFormat.test( maybeVersion ) ) {
-                    const entry = await env.DOCS.get( `${KeyPrefix}pkg:${seg}:prod:${maybeVersion}`, "json" );
-                    return proxyTo( entry, parts.slice( 3 ), `${Base}/${parts[ 0 ]}/prod/${maybeVersion}`, url, request );
+        // Repo first: /Documentations/<Repo>/<Package>/... The repo and package win
+        // over a hub page of the same name (they never collide in practice: repos and
+        // packages are PascalCase names, hub pages are lowercase guide slugs).
+        const { packages, repos } = await listRegistry( env );
+        const repo = repos.get( seg );
+        if ( repo ) {
+            const collapsed = repo.packages.find( p => p.slug === seg );
+            if ( collapsed ) {
+                if ( ( parts[ 1 ] ?? "" ).toLowerCase() === seg ) {
+                    return redirectTo( url, `${pkgHref( collapsed )}${parts.slice( 2 ).join( "/" )}` );
                 }
-                const entry = await env.DOCS.get( `${KeyPrefix}pkg:${seg}:${next}`, "json" );
-                return proxyTo( entry, parts.slice( 2 ), `${Base}/${parts[ 0 ]}/${parts[ 1 ]}`, url, request );
+                return servePackage( collapsed, parts.slice( 1 ), repoSegment( repo ), url, request );
             }
-            return proxyTo( pkg, parts.slice( 1 ), `${Base}/${parts[ 0 ]}`, url, request );
+            const pkg = repo.packages.find( p => p.slug === ( parts[ 1 ] ?? "" ).toLowerCase() );
+            if ( pkg ) { return servePackage( pkg, parts.slice( 2 ), `${repoSegment( repo )}/${pkg.name}`, url, request ); }
+            if ( !parts[ 1 ] ) {
+                if ( !url.pathname.endsWith( "/" ) ) { return redirectTo( url, `${Base}/${parts[ 0 ]}/` ); }
+                return renderRepoIndex( repo );
+            }
+            return new Response( "Unknown docs", { status: 404 } );
+        }
+
+        // Legacy flat package URL: redirect to the repo-first canonical URL once the
+        // package's repo is known; serve flat while only pre-repo keys exist.
+        const legacyPkg = [ ...packages.values() ].find( p => p.slug === seg );
+        if ( legacyPkg ) {
+            if ( legacyPkg.repo ) { return redirectTo( url, `${pkgHref( legacyPkg )}${parts.slice( 1 ).join( "/" )}` ); }
+            return servePackage( legacyPkg, parts.slice( 1 ), parts[ 0 ], url, request );
         }
 
         // Otherwise: a hub guide page under Prod.
@@ -97,13 +116,41 @@ async function resolveHub( env ) {
 }
 
 
-// A package's Prod entry, falling back to Dev.
-async function resolvePackage( env, slug ) {
-    for ( const key of [ `${KeyPrefix}pkg:${slug}:prod`, `${KeyPrefix}pkg:${slug}:dev` ] ) {
-        const entry = await env.DOCS.get( key, "json" );
-        if ( entry && isAllowedOrigin( entry.origin ) ) { return entry; }
+function redirectTo( url, path ) {
+    return Response.redirect( `${url.origin}${path}${url.search}`, 301 );
+}
+
+
+// The repo's public URL segment: its display name without the constant
+// ZhEaIsNsAaBn. prefix (Essentials, not ZhEaIsNsAaBn.Essentials).
+function repoSegment( repo ) {
+    const name = String( repo.repoName || repo.repo || "" );
+    return name.startsWith( "ZhEaIsNsAaBn." ) ? name.slice( "ZhEaIsNsAaBn.".length ) : name;
+}
+
+
+// A package's canonical public path. A package carrying its repo's own slug
+// collapses to the repo segment; a pre-repo (legacy) package stays flat.
+function pkgHref( pkg ) {
+    if ( !pkg.repo ) { return `${Base}/${pkg.name}/`; }
+    const seg = repoSegment( pkg );
+    return pkg.slug === pkg.repo ? `${Base}/${seg}/` : `${Base}/${seg}/${pkg.name}/`;
+}
+
+
+// Serve one package site: bare = Prod (Dev fallback), /dev|uat|prod/ = that
+// branch, /prod/<version>/ = that Prod version, anything else = content path.
+function servePackage( pkg, restParts, displayPrefix, url, request ) {
+    const next = ( restParts[ 0 ] ?? "" ).toLowerCase();
+    if ( BranchNames.includes( next ) ) {
+        const maybeVersion = restParts[ 1 ];
+        if ( next === "prod" && maybeVersion !== undefined && VersionFormat.test( maybeVersion ) ) {
+            const v = pkg.versions.find( x => x.version === maybeVersion );
+            return proxyTo( v ? v.entry : null, restParts.slice( 2 ), `${Base}/${displayPrefix}/prod/${maybeVersion}`, url, request );
+        }
+        return proxyTo( pkg.branches[ next ] ?? null, restParts.slice( 1 ), `${Base}/${displayPrefix}/${restParts[ 0 ]}`, url, request );
     }
-    return null;
+    return proxyTo( pkg.branches.prod ?? pkg.branches.dev ?? null, restParts, `${Base}/${displayPrefix}`, url, request );
 }
 
 
@@ -147,23 +194,34 @@ async function injectHubPackages( html, env ) {
     const navAnchor = html.indexOf( 'aria-label="Documentation"' );
     if ( !hasPlaceholder && navAnchor === -1 ) { return html; }
 
-    const { packages } = await listRegistry( env );
-    const sorted = [ ...packages.values() ]
-        .filter( pkg => pkg.branches.prod ?? pkg.branches.dev ?? pkg.branches.uat )
-        .sort( ( a, b ) => String( a.name ).localeCompare( String( b.name ) ) );
-    if ( sorted.length === 0 ) { return html; }
+    const { packages, repos } = await listRegistry( env );
+    const live = pkg => pkg.branches.prod ?? pkg.branches.dev ?? pkg.branches.uat;
+    const byName = ( a, b ) => String( a.name ).localeCompare( String( b.name ) );
+    const sortedRepos = [ ...repos.values() ]
+        .map( repo => ( { ...repo, packages: repo.packages.filter( live ).sort( byName ) } ) )
+        .filter( repo => repo.packages.length > 0 )
+        .sort( ( a, b ) => String( a.repoName ).localeCompare( String( b.repoName ) ) );
+    const legacy = [ ...packages.values() ].filter( pkg => !pkg.repo && live( pkg ) ).sort( byName );
+    if ( sortedRepos.length === 0 && legacy.length === 0 ) { return html; }
+
+    const pkgEntry = ( pkg, tag ) => {
+        const name = esc( pkg.name );
+        const description = pkg.description ? `\n<p>${esc( pkg.description )}</p>` : "";
+        const branchLinks = BranchNames
+            .filter( b => pkg.branches[ b ] )
+            .map( b => `<a href="${pkgHref( pkg )}${b}/">${b}</a>` )
+            .join( " · " );
+        return `<${tag}><a href="${pkgHref( pkg )}">${name}</a></${tag}>${description}\n<p>${branchLinks}</p>`;
+    };
+    const collapsed = repo => repo.packages.length === 1 && repo.packages[ 0 ].slug === repo.repo;
 
     let out = html;
     if ( hasPlaceholder ) {
-        const entries = sorted.map( pkg => {
-            const name = esc( pkg.name );
-            const description = pkg.description ? `\n<p>${esc( pkg.description )}</p>` : "";
-            const branchLinks = BranchNames
-                .filter( b => pkg.branches[ b ] )
-                .map( b => `<a href="${Base}/${name}/${b}/">${b}</a>` )
-                .join( " · " );
-            return `<h3><a href="${Base}/${name}/">${name}</a></h3>${description}\n<p>${branchLinks}</p>`;
-        } ).join( "\n" );
+        const repoEntries = sortedRepos.map( repo => collapsed( repo )
+            ? pkgEntry( repo.packages[ 0 ], "h3" )
+            : `<h3><a href="${Base}/${esc( repoSegment( repo ) )}/">${esc( repo.repoName )}</a></h3>\n` +
+              repo.packages.map( pkg => pkgEntry( pkg, "h4" ) ).join( "\n" ) );
+        const entries = [ ...repoEntries, ...legacy.map( pkg => pkgEntry( pkg, "h3" ) ) ].join( "\n" );
         out = out.replace( /(<div id="zh-packages">)[\s\S]*?(<\/div>)/, `$1\n${entries}\n$2` );
     }
 
@@ -171,9 +229,18 @@ async function injectHubPackages( html, env ) {
         const close = out.indexOf( "</ul></nav>", navAnchor );
         if ( close !== -1 ) {
             const navSegment = out.slice( navAnchor, close );
-            const items = sorted
-                .filter( pkg => !navSegment.includes( `href="${Base}/${esc( pkg.name )}/"` ) )
-                .map( pkg => `<li><a href="${Base}/${esc( pkg.name )}/">${esc( pkg.name )}</a></li>` )
+            const links = [];
+            for ( const repo of sortedRepos ) {
+                if ( collapsed( repo ) ) { links.push( [ pkgHref( repo.packages[ 0 ] ), repo.packages[ 0 ].name ] ); }
+                else {
+                    links.push( [ `${Base}/${repoSegment( repo )}/`, repo.repoName ] );
+                    for ( const pkg of repo.packages ) { links.push( [ pkgHref( pkg ), pkg.name ] ); }
+                }
+            }
+            for ( const pkg of legacy ) { links.push( [ pkgHref( pkg ), pkg.name ] ); }
+            const items = links
+                .filter( ( [ href ] ) => !navSegment.includes( `href="${esc( href )}"` ) )
+                .map( ( [ href, label ] ) => `<li><a href="${esc( href )}">${esc( label )}</a></li>` )
                 .join( "" );
             if ( items ) { out = out.slice( 0, close ) + items + out.slice( close ); }
         }
@@ -182,12 +249,14 @@ async function injectHubPackages( html, env ) {
 }
 
 
-// The whole DOCS registry: hub branch entries plus packages by slug, each
-// with branch entries, Prod versions, and the description (Prod's, else any
-// branch's) the hub landing shows.
+// The whole DOCS registry: hub branch entries plus packages grouped by repo,
+// each with branch entries, Prod versions, and the description (Prod's, else
+// any branch's) the hub landing shows. Pre-repo keys (docs:pkg:*) read as
+// repo-less packages until their repo republishes; a repo'd package shadows
+// its legacy twin.
 async function listRegistry( env ) {
     const hub = {};        // branch → entry
-    const packages = new Map();   // slug → { slug, name, description, branches: {}, versions: [] }
+    const packages = new Map();   // "<repo>/<slug>" → { repo, repoName, slug, name, description, branches: {}, versions: [] }
     let cursor;
 
     do {
@@ -199,8 +268,11 @@ async function listRegistry( env ) {
             if ( !p || !isAllowedOrigin( p.origin ) ) { continue; }
             if ( parsed.kind === "hub" ) { hub[ parsed.branch ] = p; }
             else {
-                let pkg = packages.get( parsed.slug );
-                if ( !pkg ) { pkg = { slug: parsed.slug, name: p.package ?? parsed.slug, description: "", branches: {}, versions: [] }; packages.set( parsed.slug, pkg ); }
+                const repo = parsed.repo ?? "";
+                const id = `${repo}/${parsed.slug}`;
+                let pkg = packages.get( id );
+                if ( !pkg ) { pkg = { repo, repoName: "", slug: parsed.slug, name: p.package ?? parsed.slug, description: "", branches: {}, versions: [] }; packages.set( id, pkg ); }
+                if ( p.repoName ) { pkg.repoName = p.repoName; }
                 if ( parsed.kind === "package" ) { pkg.branches[ parsed.branch ] = p; }
                 else { pkg.versions.push( { version: parsed.version, entry: p } ); }
             }
@@ -208,12 +280,23 @@ async function listRegistry( env ) {
         cursor = page.list_complete ? undefined : page.cursor;
     } while ( cursor );
 
+    const repoSlugs = new Set( [ ...packages.values() ].filter( p => p.repo ).map( p => p.slug ) );
+    for ( const [ id, pkg ] of packages ) { if ( !pkg.repo && repoSlugs.has( pkg.slug ) ) { packages.delete( id ); } }
+
+    const repos = new Map();   // repo slug → { repo, repoName, packages: [] }
     for ( const pkg of packages.values() ) {
         const described = [ pkg.branches.prod, pkg.branches.dev, pkg.branches.uat, ...pkg.versions.map( v => v.entry ) ]
             .find( e => e && e.description );
         pkg.description = described ? described.description : "";
+        if ( !pkg.repoName ) { pkg.repoName = pkg.repo; }
+        if ( pkg.repo ) {
+            let repo = repos.get( pkg.repo );
+            if ( !repo ) { repo = { repo: pkg.repo, repoName: pkg.repoName, packages: [] }; repos.set( pkg.repo, repo ); }
+            if ( pkg.repoName && pkg.repoName !== pkg.repo ) { repo.repoName = pkg.repoName; }
+            repo.packages.push( pkg );
+        }
     }
-    return { hub, packages };
+    return { hub, packages, repos };
 }
 
 
@@ -227,73 +310,57 @@ function isAllowedOrigin( origin ) {
 }
 
 
-// "docs:<branch>" | "docs:pkg:<slug>:<branch>" | "docs:pkg:<slug>:prod:<version>"
+// "docs:<branch>" | "docs:repo:<repo>:pkg:<slug>:<branch>" |
+// "docs:repo:<repo>:pkg:<slug>:prod:<version>" | legacy "docs:pkg:<slug>:..."
 function parseKey( name ) {
     const parts = name.split( ":" );
     if ( parts[ 0 ] !== "docs" ) { return null; }
     if ( parts.length === 2 && BranchNames.includes( parts[ 1 ] ) ) { return { kind: "hub", branch: parts[ 1 ] }; }
-    if ( parts.length === 4 && parts[ 1 ] === "pkg" && BranchNames.includes( parts[ 3 ] ) ) { return { kind: "package", slug: parts[ 2 ], branch: parts[ 3 ] }; }
-    if ( parts.length === 5 && parts[ 1 ] === "pkg" && parts[ 3 ] === "prod" && VersionFormat.test( parts[ 4 ] ) ) { return { kind: "version", slug: parts[ 2 ], version: parts[ 4 ] }; }
+    if ( parts.length === 6 && parts[ 1 ] === "repo" && parts[ 3 ] === "pkg" && BranchNames.includes( parts[ 5 ] ) ) { return { kind: "package", repo: parts[ 2 ], slug: parts[ 4 ], branch: parts[ 5 ] }; }
+    if ( parts.length === 7 && parts[ 1 ] === "repo" && parts[ 3 ] === "pkg" && parts[ 5 ] === "prod" && VersionFormat.test( parts[ 6 ] ) ) { return { kind: "version", repo: parts[ 2 ], slug: parts[ 4 ], version: parts[ 6 ] }; }
+    if ( parts.length === 4 && parts[ 1 ] === "pkg" && BranchNames.includes( parts[ 3 ] ) ) { return { kind: "package", repo: "", slug: parts[ 2 ], branch: parts[ 3 ] }; }
+    if ( parts.length === 5 && parts[ 1 ] === "pkg" && parts[ 3 ] === "prod" && VersionFormat.test( parts[ 4 ] ) ) { return { kind: "version", repo: "", slug: parts[ 2 ], version: parts[ 4 ] }; }
     return null;
 }
 
 
-async function renderVersions( env ) {
-    const { hub, packages } = await listRegistry( env );
-
-    const entryCard = ( href, title, entry ) => {
-        const status = esc( entry.status ?? "unknown" );
-        const updated = entry.updatedAt ? esc( new Date( entry.updatedAt ).toUTCString() ) : "—";
-        return `
-      <a class="card" href="${href}">
-        <div class="top"><h2>${esc( title )}</h2><span class="pill ${status}">${status}</span></div>
-        <p><code>${esc( String( entry.commit ?? "" ).slice( 0, 7 ) )}</code></p>
-        <p class="muted">Updated ${updated}</p>
-      </a>`;
-    };
-
-    const hubCards = BranchNames
-        .filter( b => hub[ b ] )
-        .map( b => entryCard( `${Base}/${b}/`, `Hub · ${b}`, hub[ b ] ) )
-        .join( "" );
-
-    const packageCards = [ ...packages.values() ]
-        .sort( ( a, b ) => String( a.name ).localeCompare( String( b.name ) ) )
-        .map( pkg => {
-            const prod = pkg.branches.prod ?? pkg.branches.dev;
-            if ( !prod ) { return ""; }
-            const name = esc( pkg.name );
-            const branchLinks = BranchNames
-                .filter( b => pkg.branches[ b ] )
-                .map( b => `<a href="${Base}/${name}/${b}/">${b} · <span class="pill ${esc( pkg.branches[ b ].status ?? "unknown" )}">${esc( pkg.branches[ b ].status ?? "unknown" )}</span></a>` )
-                .join( " " );
-            pkg.versions.sort( ( a, b ) => a.version.localeCompare( b.version, undefined, { numeric: true } ) );
-            const versionLinks = pkg.versions
-                .map( v => `<a href="${Base}/${name}/prod/${esc( v.version )}/">${esc( v.version )}</a>` )
-                .join( " " );
-            return `
+function packageCard( pkg ) {
+    const prod = pkg.branches.prod ?? pkg.branches.dev;
+    if ( !prod ) { return ""; }
+    const name = esc( pkg.name );
+    const href = pkgHref( pkg );
+    const branchLinks = BranchNames
+        .filter( b => pkg.branches[ b ] )
+        .map( b => `<a href="${href}${b}/">${b} · <span class="pill ${esc( pkg.branches[ b ].status ?? "unknown" )}">${esc( pkg.branches[ b ].status ?? "unknown" )}</span></a>` )
+        .join( " " );
+    pkg.versions.sort( ( a, b ) => a.version.localeCompare( b.version, undefined, { numeric: true } ) );
+    const versionLinks = pkg.versions
+        .map( v => `<a href="${href}prod/${esc( v.version )}/">${esc( v.version )}</a>` )
+        .join( " " );
+    const reportsSlug = pkg.repo || pkg.slug;
+    return `
       <div class="card">
-        <a class="card-main" href="${Base}/${name}/">
+        <a class="card-main" href="${href}">
           <div class="top"><h2>${name}</h2><span class="pill ${esc( prod.status ?? "unknown" )}">${esc( prod.status ?? "unknown" )}</span></div>
           <p>Prod · <code>${esc( String( prod.commit ?? "" ).slice( 0, 7 ) )}</code></p>
           <p class="muted">Updated ${prod.updatedAt ? esc( new Date( prod.updatedAt ).toUTCString() ) : "—"}</p>
         </a>
-        <p class="branches"><a href="https://hassanragai.dev/BuildReports/${esc( String( pkg.slug ?? name ).toLowerCase() )}/">Build reports</a></p>
+        <p class="branches"><a href="https://hassanragai.dev/BuildReports/${esc( reportsSlug )}/">Build reports</a></p>
         ${branchLinks ? `<p class="branches">${branchLinks}</p>` : ""}
         ${versionLinks ? `<p class="versions">Versions: ${versionLinks}</p>` : ""}
       </div>`;
-        } ).join( "" );
+}
 
-    const cards = hubCards + packageCards;
 
+function renderPage( { title, description, heading, intro, body, footer } ) {
     const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FDF6EE">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#15121A">
-<title>Documentations — branches and versions</title>
-<meta name="description" content="Branches and Prod versions of the ZhEaIsNsAaBn documentation site.">
+<title>${esc( title )}</title>
+<meta name="description" content="${esc( description )}">
 <link rel="icon" href="https://hassanragai.dev/uikit/brand/logo/favicon.ico" sizes="48x48">
 <link rel="icon" type="image/png" sizes="32x32" href="https://hassanragai.dev/uikit/brand/logo/ribbon-tile-32.png">
 <link rel="apple-touch-icon" href="https://hassanragai.dev/uikit/brand/logo/ribbon-tile-180.png">
@@ -333,7 +400,8 @@ async function renderVersions( env ) {
   .pill { display:inline-block; padding:.1rem .6rem; border-radius:999px; font-size:.78rem; font-weight:700; color:#fff; vertical-align:middle; background:#1f6feb; }
   .pill.passed { background:#1a7f37; }
   .pill.failed { background:#cf222e; }
-</style></head>
+</style>
+</head>
 <body>
 <a class="skip-link" href="#content">Skip to content</a>
 <main class="wrap" id="content" tabindex="-1">
@@ -343,13 +411,78 @@ async function renderVersions( env ) {
     <nav class="cross-nav" aria-label="Sites"><a href="https://hassanragai.dev/BuildReports/">Build reports</a><a href="https://hassanragai.dev/Documentations/" aria-current="page">Documentations</a></nav>
   </header>
   <hr class="rule">
-  <h1>Documentations</h1>
-  <p class="muted">Branches and Prod versions of the documentation site. The hub holds the guides; each package's API docs are built and pushed by its own repo. The docs themselves live at the Prod branch unless you pick another below.</p>
-  <div class="grid">${cards || '<p class="muted">No docs registered yet.</p>'}</div>
-  <footer>Docs source: <a href="https://github.com/ZHEAISNSAABN/ZhEaIsNsAaBn.Documentations">ZhEaIsNsAaBn.Documentations</a></footer>
+  <h1>${esc( heading )}</h1>
+  <p class="muted">${intro}</p>
+  ${body}
+  <footer>${footer}</footer>
 </main></body></html>`;
 
     return new Response( html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } } );
+}
+
+
+async function renderVersions( env ) {
+    const { hub, packages, repos } = await listRegistry( env );
+
+    const entryCard = ( href, title, entry ) => {
+        const status = esc( entry.status ?? "unknown" );
+        const updated = entry.updatedAt ? esc( new Date( entry.updatedAt ).toUTCString() ) : "—";
+        return `
+      <a class="card" href="${href}">
+        <div class="top"><h2>${esc( title )}</h2><span class="pill ${status}">${status}</span></div>
+        <p><code>${esc( String( entry.commit ?? "" ).slice( 0, 7 ) )}</code></p>
+        <p class="muted">Updated ${updated}</p>
+      </a>`;
+    };
+
+    const byName = ( a, b ) => String( a.name ).localeCompare( String( b.name ) );
+    const sections = [];
+
+    const hubCards = BranchNames
+        .filter( b => hub[ b ] )
+        .map( b => entryCard( `${Base}/${b}/`, `Hub · ${b}`, hub[ b ] ) )
+        .join( "" );
+    if ( hubCards ) { sections.push( `<h2>Hub</h2><div class="grid">${hubCards}</div>` ); }
+
+    for ( const repo of [ ...repos.values() ].sort( ( a, b ) => String( a.repoName ).localeCompare( String( b.repoName ) ) ) ) {
+        const cards = repo.packages.slice().sort( byName ).map( packageCard ).join( "" );
+        if ( cards ) { sections.push( `<h2><a href="${Base}/${esc( repoSegment( repo ) )}/">${esc( repo.repoName )}</a></h2><div class="grid">${cards}</div>` ); }
+    }
+
+    const legacyCards = [ ...packages.values() ].filter( p => !p.repo ).sort( byName ).map( packageCard ).join( "" );
+    if ( legacyCards ) { sections.push( `<h2>Packages</h2><div class="grid">${legacyCards}</div>` ); }
+
+    return renderPage( {
+        title: "Documentations — branches and versions",
+        description: "Branches and Prod versions of the ZhEaIsNsAaBn documentation site.",
+        heading: "Documentations",
+        intro: "Branches and Prod versions of the documentation site. The hub holds the guides; each package's API docs are built and pushed by its own repo. The docs themselves live at the Prod branch unless you pick another below.",
+        body: sections.length ? sections.join( "\n" ) : '<p class="muted">No docs registered yet.</p>',
+        footer: 'Docs source: <a href="https://github.com/ZHEAISNSAABN/ZhEaIsNsAaBn.Documentations">ZhEaIsNsAaBn.Documentations</a>',
+    } );
+}
+
+
+// One repo's package index: /Documentations/<Repo>/ lists the repo's packages
+// with their branches and versions, from the registry.
+function renderRepoIndex( repo ) {
+    const cards = repo.packages
+        .slice()
+        .sort( ( a, b ) => String( a.name ).localeCompare( String( b.name ) ) )
+        .map( pkg => {
+            const card = packageCard( pkg );
+            if ( !card || !pkg.description ) { return card; }
+            return card.replace( '<p class="branches">', `<p>${esc( pkg.description )}</p>\n        <p class="branches">` );
+        } )
+        .join( "" );
+    return renderPage( {
+        title: `${repo.repoName} — documentation`,
+        description: `Documentation for the packages in ${repo.repoName}.`,
+        heading: repo.repoName,
+        intro: `API documentation for the packages built by ${esc( repo.repoName )}. Each package's docs live at its Prod branch unless you pick another below.`,
+        body: `<div class="grid">${cards || '<p class="muted">No docs registered yet.</p>'}</div>`,
+        footer: `Source: <a href="https://github.com/ZHEAISNSAABN/${esc( repo.repoName )}">${esc( repo.repoName )}</a> · <a href="https://hassanragai.dev/BuildReports/${esc( repo.repo )}/">Build reports</a>`,
+    } );
 }
 
 

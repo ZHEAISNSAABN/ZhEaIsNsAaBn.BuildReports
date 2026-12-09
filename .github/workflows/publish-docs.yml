@@ -47,6 +47,16 @@ on:
         type: string
         required: false
         default: ''
+      repo:
+        description: Owning repo slug for repo-first docs URLs (docs-pkg only, e.g. essentials)
+        type: string
+        required: false
+        default: ''
+      repo-name:
+        description: Owning repo display name (docs-pkg only, e.g. ZhEaIsNsAaBn.Essentials)
+        type: string
+        required: false
+        default: ''
       version:
         description: Package version this run ships
         type: string
@@ -125,6 +135,8 @@ jobs:
           name: ${{ inputs.name }}
           package: ${{ inputs.package }}
           description: ${{ inputs.description }}
+          repo: ${{ inputs.repo }}
+          repo-name: ${{ inputs.repo-name }}
           version: ${{ inputs.version }}
           status: ${{ inputs.status }}
           dry-run: ${{ inputs.dry-run }}

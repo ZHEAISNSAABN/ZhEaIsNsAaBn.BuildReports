@@ -161,6 +161,8 @@ Output: `site-dir`.
 | `slug` | yes | Registry slug (package short name for `docs-pkg`) |
 | `name` | yes | Project display name |
 | `package` | docs-pkg | Package display name |
+| `repo` | docs-pkg | Owning repo slug for repo-first docs keys/URLs (e.g. `essentials`) |
+| `repo-name` | docs-pkg | Owning repo display name (e.g. `ZhEaIsNsAaBn.Essentials`) |
 | `version` | yes | Package version this run ships |
 | `status` | yes | `passed` or `failed` |
 | `branch` | no | Defaults to the run branch |
