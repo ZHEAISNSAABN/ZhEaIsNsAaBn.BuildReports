@@ -125,7 +125,7 @@ jobs:
       # Self-reference: pinned to this repo's own release SHA. Bump on every
       # release (see the release checklist in docs/PUBLISHER.md).
       - name: Deploy and register
-        uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/actions/deploy-site@d083482268a1af8de73e33f3e2819bad3272c241
+        uses: ZHEAISNSAABN/ZhEaIsNsAaBn.BuildReports/.github/actions/deploy-site@b443fd9cbcde729b09f8b6c794a3da67ba581b35
         with:
           site-dir: ${{ inputs.site-dir }}
           site-present: ${{ inputs.site-present }}
