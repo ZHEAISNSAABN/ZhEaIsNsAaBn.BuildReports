@@ -227,7 +227,16 @@ async function readRegistryEntries( env ) {
 async function writeSnapshot( env, entries ) {
     try {
         if ( typeof env.REPORTS.put !== "function" ) { return; }
-        await env.REPORTS.put( SnapshotKey, JSON.stringify( { at: Date.now(), entries: Object.fromEntries( entries ) } ) );
+        // Writes share the daily free-tier quota with the publisher's
+        // registry writes, so only spend one when the registry changed:
+        // an unchanged refresh costs one extra read, never a write.
+        const fresh = Object.fromEntries( [ ...entries ].sort( ( a, b ) => a[ 0 ].localeCompare( b[ 0 ] ) ) );
+        const existing = await safeGet( env, SnapshotKey );
+        const stored = existing && existing.entries && typeof existing.entries === "object"
+            ? Object.fromEntries( Object.entries( existing.entries ).sort( ( a, b ) => a[ 0 ].localeCompare( b[ 0 ] ) ) )
+            : null;
+        if ( stored && JSON.stringify( stored ) === JSON.stringify( fresh ) ) { return; }
+        await env.REPORTS.put( SnapshotKey, JSON.stringify( { at: Date.now(), entries: fresh } ) );
     } catch ( err ) {
         console.error( `Registry snapshot write failed: ${err}` );
     }

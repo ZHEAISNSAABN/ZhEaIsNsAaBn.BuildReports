@@ -342,3 +342,27 @@ test( "reports worker lists once per TTL and snapshots the registry", async () =
     assert.equal( store.listCalls, 1 );
     assert.deepEqual( store.puts, [ "meta:reports-registry-snapshot" ] );
 } );
+
+// Snapshot writes share the daily write quota with the publisher's registry
+// writes: a refresh that finds the registry unchanged must not spend one.
+test( "docs worker skips the snapshot write when the registry is unchanged", async () => {
+    const store = kv( {
+        ...docsEntries,
+        "meta:docs-registry-snapshot": { at: 1, entries: docsEntries },
+    } );
+    const env = { DOCS: store };
+    await docsWorker.fetch( req( "/Documentations/Essentials/LayerResponse/dev/" ), env );
+    assert.equal( store.listCalls, 1 );
+    assert.deepEqual( store.puts, [] );
+} );
+
+test( "reports worker skips the snapshot write when the registry is unchanged", async () => {
+    const store = kv( {
+        ...reportsEntries,
+        "meta:reports-registry-snapshot": { at: 1, entries: reportsEntries },
+    } );
+    const env = { REPORTS: store };
+    await reportsWorker.fetch( req( "/BuildReports/" ), env );
+    assert.equal( store.listCalls, 1 );
+    assert.deepEqual( store.puts, [] );
+} );
