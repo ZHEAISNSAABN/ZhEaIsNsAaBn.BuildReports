@@ -9,7 +9,10 @@ function kv( entries ) {
     return {
         async get( key, type ) {
             const v = map.get( key );
-            return v === undefined ? null : ( type === "json" ? JSON.parse( JSON.stringify( v ) ) : v );
+            if ( v === undefined ) { return null; }
+            if ( type !== "json" ) { return v; }
+            // Real KV rejects on invalid JSON; string values are raw stored text.
+            return typeof v === "string" ? JSON.parse( v ) : JSON.parse( JSON.stringify( v ) );
         },
         async list( { prefix } = {} ) {
             const keys = [ ...map.keys() ].filter( k => k.startsWith( prefix ) ).map( name => ( { name } ) );
@@ -216,4 +219,19 @@ test( "docs /versions/ renders the hub and the packages with their versions", as
     assert.match( html, /Hub/ );
     assert.match( html, /href="\/Documentations\/Essentials\/LayerResponse\// );
     assert.match( html, /ZhEaIsNsAaBn\.Essentials/ );
+} );
+
+
+test( "docs worker survives a malformed registry entry", async () => {
+    const env = { DOCS: kv( {
+        "docs:prod": { origin: "https://prod.zheaisnsaabn-docs.pages.dev", branch: "Prod", commit: "ddddddd4444444", status: "passed", updatedAt: "2026-11-28T03:00:00Z" },
+        "docs:repo:essentials:pkg:layerresponse:dev": { origin: "https://zheaisnsaabn-docs-layerresponse.pages.dev", branch: "Dev", commit: "eeeeeee5555555", status: "passed", updatedAt: "2026-11-28T04:00:00Z", package: "LayerResponse", repo: "essentials", repoName: "ZhEaIsNsAaBn.Essentials" },
+        // Raw non-JSON text in KV: get(key, "json") rejects on this.
+        "docs:repo:essentials:pkg:apiresponses:uat": "not-json{",
+    } ) };
+    const res = await docsWorker.fetch( req( "/Documentations/Essentials/LayerResponse/dev/" ), env );
+    assert.equal( res.status, 200 );
+    assert.equal( lastUpstream, "https://zheaisnsaabn-docs-layerresponse.pages.dev/" );
+    const hub = await docsWorker.fetch( req( "/Documentations/" ), env );
+    assert.equal( hub.status, 200 );
 } );
