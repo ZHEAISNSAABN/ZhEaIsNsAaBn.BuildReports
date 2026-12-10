@@ -3,10 +3,14 @@ import assert from "node:assert/strict";
 import reportsWorker from "../build-report-proxy/worker.js";
 import docsWorker from "../documentations-proxy/worker.js";
 
-// In-memory KV mock: get(key, "json") + list({ prefix }).
-function kv( entries ) {
+// In-memory KV mock: get(key, "json") + list({ prefix }) + put(key, value).
+// failList simulates the exhausted daily list quota: real KV list rejects
+// while plain reads keep working (2026-12-10 outage).
+function kv( entries, { failList = false } = {} ) {
     const map = new Map( Object.entries( entries ) );
-    return {
+    const mock = {
+        listCalls: 0,
+        puts: [],
         async get( key, type ) {
             const v = map.get( key );
             if ( v === undefined ) { return null; }
@@ -14,11 +18,18 @@ function kv( entries ) {
             // Real KV rejects on invalid JSON; string values are raw stored text.
             return typeof v === "string" ? JSON.parse( v ) : JSON.parse( JSON.stringify( v ) );
         },
+        async put( key, value ) {
+            mock.puts.push( key );
+            map.set( key, value );
+        },
         async list( { prefix } = {} ) {
+            mock.listCalls++;
+            if ( failList ) { throw new Error( "KV list failed: your account has reached the free usage limit for this operation for today [code: 10048]" ); }
             const keys = [ ...map.keys() ].filter( k => k.startsWith( prefix ) ).map( name => ( { name } ) );
             return { keys, list_complete: true, cursor: undefined };
         },
     };
+    return mock;
 }
 
 // Upstream stub: records the target URL, answers 200. Hub origins answer the
@@ -234,4 +245,124 @@ test( "docs worker survives a malformed registry entry", async () => {
     assert.equal( lastUpstream, "https://zheaisnsaabn-docs-layerresponse.pages.dev/" );
     const hub = await docsWorker.fetch( req( "/Documentations/" ), env );
     assert.equal( hub.status, 200 );
+} );
+
+// --- KV list-quota outage (2026-12-10): list rejects, reads still work ---
+
+const docsEntries = {
+    "docs:prod": { origin: "https://prod.zheaisnsaabn-docs.pages.dev", branch: "Prod", commit: "ddddddd4444444", status: "passed", updatedAt: "2026-11-28T03:00:00Z" },
+    "docs:repo:essentials:pkg:layerresponse:prod": { origin: "https://prod.zheaisnsaabn-docs-layerresponse.pages.dev", branch: "Prod", commit: "ddddddd4444444", status: "passed", updatedAt: "2026-11-28T03:00:00Z", package: "LayerResponse", repo: "essentials", repoName: "ZhEaIsNsAaBn.Essentials" },
+    "docs:repo:essentials:pkg:layerresponse:dev": { origin: "https://zheaisnsaabn-docs-layerresponse.pages.dev", branch: "Dev", commit: "eeeeeee5555555", status: "passed", updatedAt: "2026-11-28T04:00:00Z", package: "LayerResponse", repo: "essentials", repoName: "ZhEaIsNsAaBn.Essentials" },
+    "docs:repo:essentials:pkg:layerresponse:prod:0.9.0": { origin: "https://v-layerresponse-0-9-0.zheaisnsaabn-docs-layerresponse.pages.dev", branch: "Prod", commit: "ddddddd4444444", status: "passed", updatedAt: "2026-11-28T03:00:00Z", package: "LayerResponse", repo: "essentials", repoName: "ZhEaIsNsAaBn.Essentials" },
+};
+
+test( "docs worker survives a failed KV list by serving the snapshot registry", async () => {
+    const env = { DOCS: kv( {
+        ...docsEntries,
+        "meta:docs-registry-snapshot": { at: 1, entries: docsEntries },
+    }, { failList: true } ) };
+    const res = await docsWorker.fetch( req( "/Documentations/Essentials/LayerResponse/dev/" ), env );
+    assert.equal( res.status, 200 );
+    assert.equal( lastUpstream, "https://zheaisnsaabn-docs-layerresponse.pages.dev/" );
+    const hub = await docsWorker.fetch( req( "/Documentations/" ), env );
+    assert.equal( hub.status, 200 );
+    assert.match( await hub.text(), /LayerResponse/ );   // injection still generated from the snapshot
+    const versions = await docsWorker.fetch( req( "/Documentations/versions/" ), env );
+    assert.equal( versions.status, 200 );
+    assert.match( await versions.text(), /0\.9\.0/ );
+} );
+
+test( "docs worker survives a failed KV list with no snapshot via direct key probes", async () => {
+    const env = { DOCS: kv( docsEntries, { failList: true } ) };
+    const hub = await docsWorker.fetch( req( "/Documentations/" ), env );
+    assert.equal( hub.status, 200 );
+    assert.equal( lastUpstream, "https://prod.zheaisnsaabn-docs.pages.dev/" );
+    const dev = await docsWorker.fetch( req( "/Documentations/Essentials/LayerResponse/dev/" ), env );
+    assert.equal( dev.status, 200 );
+    assert.equal( lastUpstream, "https://zheaisnsaabn-docs-layerresponse.pages.dev/" );
+    const version = await docsWorker.fetch( req( "/Documentations/Essentials/LayerResponse/prod/0.9.0/" ), env );
+    assert.equal( version.status, 200 );
+    assert.equal( lastUpstream, "https://v-layerresponse-0-9-0.zheaisnsaabn-docs-layerresponse.pages.dev/" );
+    const versions = await docsWorker.fetch( req( "/Documentations/versions/" ), env );
+    assert.equal( versions.status, 200 );   // degraded render, never a throw
+} );
+
+test( "docs worker lists once per TTL and snapshots the registry", async () => {
+    const store = kv( docsEntries );
+    const env = { DOCS: store };
+    await docsWorker.fetch( req( "/Documentations/Essentials/LayerResponse/dev/" ), env );
+    await docsWorker.fetch( req( "/Documentations/Essentials/LayerResponse/dev/" ), env );
+    assert.equal( store.listCalls, 1 );
+    assert.deepEqual( store.puts, [ "meta:docs-registry-snapshot" ] );
+} );
+
+const reportsEntries = {
+    "project:essentials:prod": { name: "ZhEaIsNsAaBn.Essentials", slug: "essentials", origin: "https://prod.zheaisnsaabn-reports-essentials.pages.dev", branch: "Prod", commit: "aaaaaaa1111111", status: "passed", updatedAt: "2026-11-28T03:00:00Z" },
+    "project:essentials:dev": { name: "ZhEaIsNsAaBn.Essentials", slug: "essentials", origin: "https://zheaisnsaabn-reports-essentials.pages.dev", branch: "Dev", commit: "bbbbbbb2222222", status: "failed", updatedAt: "2026-11-28T04:00:00Z" },
+};
+
+test( "reports index survives a failed KV list by serving the snapshot registry", async () => {
+    const env = { REPORTS: kv( {
+        ...reportsEntries,
+        "meta:reports-registry-snapshot": { at: 1, entries: reportsEntries },
+    }, { failList: true } ) };
+    const res = await reportsWorker.fetch( req( "/BuildReports/" ), env );
+    assert.equal( res.status, 200 );
+    assert.match( await res.text(), /ZhEaIsNsAaBn\.Essentials/ );
+} );
+
+test( "reports index degrades to 503 (never throws) when list fails with no snapshot, direct paths still serve", async () => {
+    const env = { REPORTS: kv( reportsEntries, { failList: true } ) };
+    const res = await reportsWorker.fetch( req( "/BuildReports/" ), env );
+    assert.equal( res.status, 503 );
+    assert.match( await res.text(), /temporarily unavailable/ );
+    const direct = await reportsWorker.fetch( req( "/BuildReports/essentials/" ), env );
+    assert.equal( direct.status, 200 );
+    assert.equal( lastUpstream, "https://prod.zheaisnsaabn-reports-essentials.pages.dev/" );
+} );
+
+test( "reports worker survives a malformed registry entry", async () => {
+    const env = { REPORTS: kv( {
+        ...reportsEntries,
+        // Raw non-JSON text in KV: get(key, "json") rejects on this.
+        "project:broken:prod": "not-json{",
+    } ) };
+    const direct = await reportsWorker.fetch( req( "/BuildReports/broken/" ), env );
+    assert.equal( direct.status, 404 );
+    const index = await reportsWorker.fetch( req( "/BuildReports/" ), env );
+    assert.equal( index.status, 200 );
+    assert.match( await index.text(), /ZhEaIsNsAaBn\.Essentials/ );
+} );
+
+test( "reports worker lists once per TTL and snapshots the registry", async () => {
+    const store = kv( reportsEntries );
+    const env = { REPORTS: store };
+    await reportsWorker.fetch( req( "/BuildReports/" ), env );
+    await reportsWorker.fetch( req( "/BuildReports/" ), env );
+    assert.equal( store.listCalls, 1 );
+    assert.deepEqual( store.puts, [ "meta:reports-registry-snapshot" ] );
+} );
+
+// Snapshot writes share the daily write quota with the publisher's registry
+// writes: a refresh that finds the registry unchanged must not spend one.
+test( "docs worker skips the snapshot write when the registry is unchanged", async () => {
+    const store = kv( {
+        ...docsEntries,
+        "meta:docs-registry-snapshot": { at: 1, entries: docsEntries },
+    } );
+    const env = { DOCS: store };
+    await docsWorker.fetch( req( "/Documentations/Essentials/LayerResponse/dev/" ), env );
+    assert.equal( store.listCalls, 1 );
+    assert.deepEqual( store.puts, [] );
+} );
+
+test( "reports worker skips the snapshot write when the registry is unchanged", async () => {
+    const store = kv( {
+        ...reportsEntries,
+        "meta:reports-registry-snapshot": { at: 1, entries: reportsEntries },
+    } );
+    const env = { REPORTS: store };
+    await reportsWorker.fetch( req( "/BuildReports/" ), env );
+    assert.equal( store.listCalls, 1 );
+    assert.deepEqual( store.puts, [] );
 } );

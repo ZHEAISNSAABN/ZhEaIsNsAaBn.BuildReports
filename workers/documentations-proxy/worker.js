@@ -49,6 +49,18 @@ const KeyPrefix     = "docs:";
 const BranchNames   = [ "dev", "uat", "prod" ];
 const VersionFormat = /^\d+\.\d+(?:\.\d+)?$/;   // package versions: 0.9.0
 
+// The registry is read through a short-lived cache with a KV snapshot behind
+// it, never a bare list per request: KV list has its own daily free-tier
+// quota (1,000/day), and listing on every request exhausts it — after which
+// list throws and an unguarded call takes the whole route down with a 1101
+// (2026-12-10 outage). One list per isolate per TTL, the last good registry
+// snapshotted into KV (reads have a far larger quota), stale served on any
+// list failure, and direct key probes when no registry is available at all.
+const SnapshotKey     = "meta:docs-registry-snapshot";
+const RegistryTtlMs   = 60_000;
+const RegistryRetryMs = 30_000;
+const registryCaches  = new WeakMap();   // env.DOCS → { at, failedAt, registry }
+
 
 export default {
     async fetch( request, env ) {
@@ -73,7 +85,8 @@ export default {
         // Repo first: /Documentations/<Repo>/<Package>/... The repo and package win
         // over a hub page of the same name (they never collide in practice: repos and
         // packages are PascalCase names, hub pages are lowercase guide slugs).
-        const { packages, repos } = await listRegistry( env );
+        const registry = await listRegistry( env );
+        const { packages, repos } = registry;
         const repo = repos.get( seg );
         if ( repo ) {
             const collapsed = repo.packages.find( p => p.slug === seg );
@@ -98,6 +111,14 @@ export default {
         if ( legacyPkg ) {
             if ( legacyPkg.repo ) { return redirectTo( url, `${pkgHref( legacyPkg )}${parts.slice( 1 ).join( "/" )}` ); }
             return servePackage( legacyPkg, parts.slice( 1 ), parts[ 0 ], url, request );
+        }
+
+        // No registry at all (list failed and no snapshot yet): probe the
+        // package keys the URL names directly — reads still work when the
+        // list quota is exhausted, so package URLs stay up.
+        if ( registry.degraded ) {
+            const direct = await servePackageDirect( env, parts, url, request );
+            if ( direct ) { return direct; }
         }
 
         // Otherwise: a hub guide page under Prod.
@@ -262,30 +283,98 @@ async function injectHubPackages( html, env ) {
 // any branch's) the hub landing shows. Pre-repo keys (docs:pkg:*) read as
 // repo-less packages until their repo republishes; a repo'd package shadows
 // its legacy twin.
+//
+// Reads go through the isolate cache and the KV snapshot (see SnapshotKey):
+// a fresh cache answers directly, a stale one refreshes with one list, and a
+// failed list serves the stale registry — or the snapshot on a cold isolate —
+// instead of throwing. `degraded` marks the last resort (no list, no
+// snapshot): the registry is empty and package URLs fall back to direct key
+// probes. A failed list is retried at most once per RegistryRetryMs.
 async function listRegistry( env ) {
-    const hub = {};        // branch → entry
-    const packages = new Map();   // "<repo>/<slug>" → { repo, repoName, slug, name, description, branches: {}, versions: [] }
+    const cache = registryCaches.get( env.DOCS );
+    const now = Date.now();
+    if ( cache && now - cache.at < RegistryTtlMs ) { return cache.registry; }
+    if ( cache && cache.failedAt && now - cache.failedAt < RegistryRetryMs ) { return cache.registry; }
+
+    try {
+        const entries = await readRegistryEntries( env );
+        const registry = buildRegistry( entries );
+        registryCaches.set( env.DOCS, { at: now, failedAt: 0, registry } );
+        await writeSnapshot( env, entries );
+        return registry;
+    } catch ( err ) {
+        console.error( `Registry list failed, serving stale registry: ${err}` );
+        if ( cache ) { cache.failedAt = now; return cache.registry; }
+        const snapshot = await safeGet( env, SnapshotKey );
+        const registry = snapshot && snapshot.entries && typeof snapshot.entries === "object"
+            ? buildRegistry( Object.entries( snapshot.entries ) )
+            : buildRegistry( [] );
+        registry.degraded = !( snapshot && snapshot.entries );
+        registryCaches.set( env.DOCS, { at: 0, failedAt: now, registry } );
+        return registry;
+    }
+}
+
+
+// One list pass over the registry keys with a guarded read per key. Throws
+// only when the list itself fails; callers decide what stale means.
+async function readRegistryEntries( env ) {
+    const entries = [];
     let cursor;
 
     do {
         const page = await env.DOCS.list( { prefix: KeyPrefix, cursor } );
-        const entries = await Promise.all( page.keys.map( async key => ( { key: key.name, parsed: parseKey( key.name ), p: await safeGet( env, key.name ) } ) ) );
-        for ( const { parsed, p } of entries ) {
-            if ( !parsed ) { continue; }
-            if ( !p || !isAllowedOrigin( p.origin ) ) { continue; }
-            if ( parsed.kind === "hub" ) { hub[ parsed.branch ] = p; }
-            else {
-                const repo = parsed.repo ?? "";
-                const id = `${repo}/${parsed.slug}`;
-                let pkg = packages.get( id );
-                if ( !pkg ) { pkg = { repo, repoName: "", slug: parsed.slug, name: p.package ?? parsed.slug, description: "", branches: {}, versions: [] }; packages.set( id, pkg ); }
-                if ( p.repoName ) { pkg.repoName = p.repoName; }
-                if ( parsed.kind === "package" ) { pkg.branches[ parsed.branch ] = p; }
-                else { pkg.versions.push( { version: parsed.version, entry: p } ); }
-            }
-        }
+        const read = await Promise.all( page.keys.map( async key => [ key.name, await safeGet( env, key.name ) ] ) );
+        for ( const [ name, value ] of read ) { if ( value ) { entries.push( [ name, value ] ); } }
         cursor = page.list_complete ? undefined : page.cursor;
     } while ( cursor );
+
+    return entries;
+}
+
+
+// Persist the last good registry next to the entries it mirrors, so a cold
+// isolate can serve it while list is unavailable. Best-effort: a failed
+// snapshot write never fails the request that refreshed the registry.
+async function writeSnapshot( env, entries ) {
+    try {
+        if ( typeof env.DOCS.put !== "function" ) { return; }
+        // Writes share the daily free-tier quota with the publisher's
+        // registry writes, so only spend one when the registry changed:
+        // an unchanged refresh costs one extra read, never a write.
+        const fresh = Object.fromEntries( [ ...entries ].sort( ( a, b ) => a[ 0 ].localeCompare( b[ 0 ] ) ) );
+        const existing = await safeGet( env, SnapshotKey );
+        const stored = existing && existing.entries && typeof existing.entries === "object"
+            ? Object.fromEntries( Object.entries( existing.entries ).sort( ( a, b ) => a[ 0 ].localeCompare( b[ 0 ] ) ) )
+            : null;
+        if ( stored && JSON.stringify( stored ) === JSON.stringify( fresh ) ) { return; }
+        await env.DOCS.put( SnapshotKey, JSON.stringify( { at: Date.now(), entries: fresh } ) );
+    } catch ( err ) {
+        console.error( `Registry snapshot write failed: ${err}` );
+    }
+}
+
+
+// Group raw [key, entry] pairs into the registry shape the routes consume.
+function buildRegistry( entries ) {
+    const hub = {};        // branch → entry
+    const packages = new Map();   // "<repo>/<slug>" → { repo, repoName, slug, name, description, branches: {}, versions: [] }
+
+    for ( const [ name, p ] of entries ) {
+        const parsed = parseKey( name );
+        if ( !parsed ) { continue; }
+        if ( !p || !isAllowedOrigin( p.origin ) ) { continue; }
+        if ( parsed.kind === "hub" ) { hub[ parsed.branch ] = p; }
+        else {
+            const repo = parsed.repo ?? "";
+            const id = `${repo}/${parsed.slug}`;
+            let pkg = packages.get( id );
+            if ( !pkg ) { pkg = { repo, repoName: "", slug: parsed.slug, name: p.package ?? parsed.slug, description: "", branches: {}, versions: [] }; packages.set( id, pkg ); }
+            if ( p.repoName ) { pkg.repoName = p.repoName; }
+            if ( parsed.kind === "package" ) { pkg.branches[ parsed.branch ] = p; }
+            else { pkg.versions.push( { version: parsed.version, entry: p } ); }
+        }
+    }
 
     const repoSlugs = new Set( [ ...packages.values() ].filter( p => p.repo ).map( p => p.slug ) );
     for ( const [ id, pkg ] of packages ) { if ( !pkg.repo && repoSlugs.has( pkg.slug ) ) { packages.delete( id ); } }
@@ -303,7 +392,58 @@ async function listRegistry( env ) {
             repo.packages.push( pkg );
         }
     }
-    return { hub, packages, repos };
+    return { hub, packages, repos, degraded: false };
+}
+
+
+// Degraded-mode package serving: with no registry to resolve repo → package,
+// probe the keys the URL itself names (repo-first, collapsed, legacy flat).
+// Reads carry a far larger quota than list, so these keep working while the
+// list quota is exhausted.
+async function servePackageDirect( env, parts, url, request ) {
+    const seg = parts[ 0 ].toLowerCase();
+    const seg2 = ( parts[ 1 ] ?? "" ).toLowerCase();
+
+    // Collapsed repo with the doubled segment: same redirect as the
+    // registry path, once the collapsed package key proves the repo.
+    if ( seg2 === seg ) {
+        const pkg = await directPackage( env, seg, seg, parts.slice( 2 ) );
+        if ( pkg ) { return redirectTo( url, `${Base}/${parts[ 0 ]}/${parts.slice( 2 ).join( "/" )}` ); }
+    }
+
+    const candidates = [];
+    if ( seg2 && seg2 !== seg ) { candidates.push( { repo: seg, slug: seg2, rest: parts.slice( 2 ), prefix: `${parts[ 0 ]}/${parts[ 1 ]}` } ); }
+    candidates.push( { repo: seg, slug: seg, rest: parts.slice( 1 ), prefix: parts[ 0 ] } );
+    candidates.push( { repo: "", slug: seg, rest: parts.slice( 1 ), prefix: parts[ 0 ] } );
+
+    for ( const c of candidates ) {
+        const pkg = await directPackage( env, c.repo, c.slug, c.rest );
+        if ( pkg ) { return servePackage( pkg, c.rest, c.prefix, url, request ); }
+    }
+    return null;
+}
+
+
+// One package assembled from direct key probes: its branch entries, plus the
+// Prod version entry when the URL names one. Null when no branch key exists.
+async function directPackage( env, repo, slug, rest ) {
+    const base = repo ? `${KeyPrefix}repo:${repo}:pkg:${slug}` : `${KeyPrefix}pkg:${slug}`;
+    const branches = {};
+    for ( const b of BranchNames ) {
+        const entry = await safeGet( env, `${base}:${b}` );
+        if ( entry && isAllowedOrigin( entry.origin ) ) { branches[ b ] = entry; }
+    }
+    if ( Object.keys( branches ).length === 0 ) { return null; }
+
+    const versions = [];
+    const next = ( rest[ 0 ] ?? "" ).toLowerCase();
+    if ( next === "prod" && rest[ 1 ] !== undefined && VersionFormat.test( rest[ 1 ] ) ) {
+        const entry = await safeGet( env, `${base}:prod:${rest[ 1 ]}` );
+        if ( entry && isAllowedOrigin( entry.origin ) ) { versions.push( { version: rest[ 1 ], entry } ); }
+    }
+
+    const any = branches.prod ?? branches.dev ?? branches.uat;
+    return { repo, repoName: any.repoName ?? "", slug, name: any.package ?? slug, description: "", branches, versions };
 }
 
 

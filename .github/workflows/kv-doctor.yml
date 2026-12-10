@@ -38,7 +38,11 @@ jobs:
             printf '%s' "$value" | head -c 400; echo
           done
 
+      # always(): the tail is the evidence that matters most exactly when
+      # the list step above fails (2026-12-10: list quota exhausted, and
+      # the tail never ran).
       - name: Tail the Worker while hitting the failing URLs
+        if: always()
         run: |
           set -u
           (timeout 40 npx --yes wrangler@4.172.1 tail documentations-proxy --format json > /tmp/tail.log 2>&1 &)
