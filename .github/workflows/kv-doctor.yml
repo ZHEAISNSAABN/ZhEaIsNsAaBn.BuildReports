@@ -1,0 +1,52 @@
+name: KV doctor (docs route diagnostic)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    name: Inspect DOCS KV + tail documentations-proxy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      DOCS_KV_ID: ${{ vars.CLOUDFLARE_KV_DOCS_ID }}
+    steps:
+      - name: List DOCS keys and validate each value as JSON
+        run: |
+          set -u
+          keys=$(npx --yes wrangler@4.172.1 kv key list --namespace-id="$DOCS_KV_ID" --remote | python3 -c "import sys,json; [print(k['name']) for k in json.load(sys.stdin)]")
+          echo "Keys:"
+          echo "$keys"
+          for key in $keys; do
+            value=$(npx --yes wrangler@4.172.1 kv key get --namespace-id="$DOCS_KV_ID" "$key" --remote)
+            verdict=$(printf '%s' "$value" | python3 -c "
+          import sys, json
+          raw = sys.stdin.read()
+          try:
+              v = json.loads(raw)
+              print('JSON OK', type(v).__name__, sorted(v.keys()) if isinstance(v, dict) else '')
+          except Exception as e:
+              print('JSON INVALID:', e)
+          ")
+            echo "== $key"
+            echo "$verdict"
+            printf '%s' "$value" | head -c 400; echo
+          done
+
+      - name: Tail the Worker while hitting the failing URLs
+        run: |
+          set -u
+          (timeout 40 npx --yes wrangler@4.172.1 tail documentations-proxy --format json > /tmp/tail.log 2>&1 &)
+          sleep 8
+          for u in "https://hassanragai.dev/Documentations/" "https://hassanragai.dev/Documentations/Essentials/LayerResponse/uat/" "https://hassanragai.dev/Documentations/versions/"; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$u")
+            echo "$code $u"
+          done
+          sleep 12
+          echo "----- tail output -----"
+          cat /tmp/tail.log
