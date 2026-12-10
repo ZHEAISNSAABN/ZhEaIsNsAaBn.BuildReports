@@ -54,6 +54,18 @@ const SlugFormat   = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const BranchNames  = [ "dev", "uat", "prod" ];
 const VersionFormat = /^\d+\.\d+(?:\.\d+)?$/;   // package versions: 0.9.0
 
+// The index reads the registry through a short-lived cache with a KV snapshot
+// behind it, never a bare list per request: KV list has its own daily
+// free-tier quota (1,000/day), and once it is exhausted list throws — an
+// unguarded call took /BuildReports/ down with a 1101 while direct project
+// URLs (plain reads) kept serving (2026-12-10 outage). One list per isolate
+// per TTL, the last good registry snapshotted into KV, stale served on any
+// list failure, and a degraded 503 page only when no registry exists at all.
+const SnapshotKey     = "meta:reports-registry-snapshot";
+const RegistryTtlMs   = 60_000;
+const RegistryRetryMs = 30_000;
+const registryCaches  = new WeakMap();   // env.REPORTS → { at, failedAt, projects }
+
 // Sunset ribbon logo (primary mark, 64px) as a data URI — the Worker has no
 // static assets, so the logo is inlined. Same image as hassanragai.dev favicon.
 
@@ -84,11 +96,11 @@ export default {
         if ( seg === "dev" || seg === "uat" || seg === "prod" ) {
             const maybeVersion = parts[ 2 ];
             if ( seg === "prod" && maybeVersion !== undefined && VersionFormat.test( maybeVersion ) ) {
-                entry = await env.REPORTS.get( `${KeyPrefix}${slug}:prod:${maybeVersion}`, "json" );
+                entry = await safeGet( env, `${KeyPrefix}${slug}:prod:${maybeVersion}` );
                 prefixParts = [ slugRaw, "prod", maybeVersion ];
                 contentParts = parts.slice( 3 );
             } else {
-                entry = await env.REPORTS.get( `${KeyPrefix}${slug}:${seg}`, "json" );
+                entry = await safeGet( env, `${KeyPrefix}${slug}:${seg}` );
                 prefixParts = [ slugRaw, seg ];
                 contentParts = parts.slice( 2 );
             }
@@ -122,10 +134,18 @@ export default {
 };
 
 
+// A registry read that never throws: one malformed KV value (get with
+// "json" rejects on invalid JSON) must not take a project route down.
+async function safeGet( env, key ) {
+    try { return await env.REPORTS.get( key, "json" ); }
+    catch { console.error( `Skipping unreadable registry entry: ${key}` ); return null; }
+}
+
+
 // Bare slug = Prod, falling back to Dev, then the legacy bare key (pre-branch CI).
 async function resolveProd( env, slug ) {
     for ( const key of [ `${KeyPrefix}${slug}:prod`, `${KeyPrefix}${slug}:dev`, `${KeyPrefix}${slug}` ] ) {
-        const entry = await env.REPORTS.get( key, "json" );
+        const entry = await safeGet( env, key );
         if ( entry && isAllowedOrigin( entry.origin ) ) { return entry; }
     }
     return null;
@@ -153,29 +173,93 @@ function isAllowedOrigin( origin ) {
 }
 
 
-async function renderIndex( env ) {
-    const projects = new Map();   // slug → { slug, name, branches: {}, versions: [], legacy }
+// The project registry behind the index, through the isolate cache and the
+// KV snapshot (see SnapshotKey): a fresh cache answers directly, a stale one
+// refreshes with one list, and a failed list serves the stale registry — or
+// the snapshot on a cold isolate — instead of throwing. Returns null only
+// when no registry is available at all; the index then degrades to a 503
+// page while direct project URLs keep serving from plain reads.
+async function readProjects( env ) {
+    const cache = registryCaches.get( env.REPORTS );
+    const now = Date.now();
+    if ( cache && now - cache.at < RegistryTtlMs ) { return cache.projects; }
+    if ( cache && cache.failedAt && now - cache.failedAt < RegistryRetryMs ) { return cache.projects; }
+
+    try {
+        const entries = await readRegistryEntries( env );
+        const projects = buildProjects( entries );
+        registryCaches.set( env.REPORTS, { at: now, failedAt: 0, projects } );
+        await writeSnapshot( env, entries );
+        return projects;
+    } catch ( err ) {
+        console.error( `Registry list failed, serving stale registry: ${err}` );
+        if ( cache ) { cache.failedAt = now; return cache.projects; }
+        const snapshot = await safeGet( env, SnapshotKey );
+        const projects = snapshot && snapshot.entries && typeof snapshot.entries === "object"
+            ? buildProjects( Object.entries( snapshot.entries ) )
+            : null;
+        registryCaches.set( env.REPORTS, { at: 0, failedAt: now, projects } );
+        return projects;
+    }
+}
+
+
+// One list pass over the registry keys with a guarded read per key. Throws
+// only when the list itself fails; callers decide what stale means.
+async function readRegistryEntries( env ) {
+    const entries = [];
     let cursor;
 
     do {
         const page = await env.REPORTS.list( { prefix: KeyPrefix, cursor } );
-        for ( const key of page.keys ) {
-            const parsed = parseKey( key.name );
-            if ( !parsed ) { continue; }
-            const p = await env.REPORTS.get( key.name, "json" );
-            if ( !p || !isAllowedOrigin( p.origin ) ) { continue; }
-            let project = projects.get( parsed.slug );
-            if ( !project ) { project = { slug: parsed.slug, name: p.name ?? parsed.slug, branches: {}, versions: [] }; projects.set( parsed.slug, project ); }
-            if ( parsed.kind === "branch" ) { project.branches[ parsed.branch ] = p; }
-            else if ( parsed.kind === "version" ) { project.versions.push( { version: parsed.version, entry: p } ); }
-            else { project.legacy = p; }
-        }
+        const read = await Promise.all( page.keys.map( async key => [ key.name, await safeGet( env, key.name ) ] ) );
+        for ( const [ name, value ] of read ) { if ( value ) { entries.push( [ name, value ] ); } }
         cursor = page.list_complete ? undefined : page.cursor;
     } while ( cursor );
 
-    const sorted = [ ...projects.values() ].sort( ( a, b ) => String( a.name ).localeCompare( String( b.name ) ) );
+    return entries;
+}
 
-    const cards = sorted.map( project => {
+
+// Persist the last good registry next to the entries it mirrors, so a cold
+// isolate can serve it while list is unavailable. Best-effort: a failed
+// snapshot write never fails the request that refreshed the registry.
+async function writeSnapshot( env, entries ) {
+    try {
+        if ( typeof env.REPORTS.put !== "function" ) { return; }
+        await env.REPORTS.put( SnapshotKey, JSON.stringify( { at: Date.now(), entries: Object.fromEntries( entries ) } ) );
+    } catch ( err ) {
+        console.error( `Registry snapshot write failed: ${err}` );
+    }
+}
+
+
+// Group raw [key, entry] pairs into the sorted project list the index shows.
+function buildProjects( entries ) {
+    const projects = new Map();   // slug → { slug, name, branches: {}, versions: [], legacy }
+
+    for ( const [ name, p ] of entries ) {
+        const parsed = parseKey( name );
+        if ( !parsed ) { continue; }
+        if ( !p || !isAllowedOrigin( p.origin ) ) { continue; }
+        let project = projects.get( parsed.slug );
+        if ( !project ) { project = { slug: parsed.slug, name: p.name ?? parsed.slug, branches: {}, versions: [] }; projects.set( parsed.slug, project ); }
+        if ( parsed.kind === "branch" ) { project.branches[ parsed.branch ] = p; }
+        else if ( parsed.kind === "version" ) { project.versions.push( { version: parsed.version, entry: p } ); }
+        else { project.legacy = p; }
+    }
+
+    return [ ...projects.values() ].sort( ( a, b ) => String( a.name ).localeCompare( String( b.name ) ) );
+}
+
+
+async function renderIndex( env ) {
+    const sorted = await readProjects( env );
+    const degraded = sorted === null;
+
+    const cards = degraded
+        ? '<p class="muted">The project index is temporarily unavailable — the registry could not be listed. Direct project URLs (for example /BuildReports/essentials/) still work; this index returns on its own once listing recovers.</p>'
+        : sorted.map( project => {
         // The card is the Prod entry (the public face); Dev fills in until the first Prod run.
         const prod = project.branches.prod ?? project.branches.dev ?? project.legacy;
         if ( !prod ) { return ""; }
@@ -287,7 +371,9 @@ async function renderIndex( env ) {
 </html>`;
 
 
-    return new Response( html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "max-age=60" } } );
+    return degraded
+        ? new Response( html, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Retry-After": "300" } } )
+        : new Response( html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "max-age=60" } } );
 }
 
 
