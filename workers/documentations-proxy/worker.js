@@ -66,7 +66,7 @@ export default {
 
         // A branch first = a hub branch (the hub has no version snapshots).
         if ( seg === "dev" || seg === "uat" || seg === "prod" ) {
-            const entry = await env.DOCS.get( `${KeyPrefix}${seg}`, "json" );
+            const entry = await safeGet( env, `${KeyPrefix}${seg}` );
             return proxyTo( entry, parts.slice( 1 ), `${Base}/${parts[ 0 ]}`, url, request, env );
         }
 
@@ -106,10 +106,18 @@ export default {
 };
 
 
+// A registry read that never throws: one malformed KV value (get with
+// "json" rejects on invalid JSON) must not take the whole docs route down.
+async function safeGet( env, key ) {
+    try { return await env.DOCS.get( key, "json" ); }
+    catch { console.error( `Skipping unreadable registry entry: ${key}` ); return null; }
+}
+
+
 // Hub Prod, falling back to Dev.
 async function resolveHub( env ) {
     for ( const key of [ `${KeyPrefix}prod`, `${KeyPrefix}dev` ] ) {
-        const entry = await env.DOCS.get( key, "json" );
+        const entry = await safeGet( env, key );
         if ( entry && isAllowedOrigin( entry.origin ) ) { return entry; }
     }
     return null;
@@ -261,10 +269,9 @@ async function listRegistry( env ) {
 
     do {
         const page = await env.DOCS.list( { prefix: KeyPrefix, cursor } );
-        for ( const key of page.keys ) {
-            const parsed = parseKey( key.name );
+        const entries = await Promise.all( page.keys.map( async key => ( { key: key.name, parsed: parseKey( key.name ), p: await safeGet( env, key.name ) } ) ) );
+        for ( const { parsed, p } of entries ) {
             if ( !parsed ) { continue; }
-            const p = await env.DOCS.get( key.name, "json" );
             if ( !p || !isAllowedOrigin( p.origin ) ) { continue; }
             if ( parsed.kind === "hub" ) { hub[ parsed.branch ] = p; }
             else {
