@@ -1,0 +1,115 @@
+# Reusable workflow: post or update the SlopThreshold gate comment on a
+# pull request. Callers pin this workflow by full SHA; see docs/PUBLISHER.md.
+#
+# The renderer (tools/pr_comment.py) is checked out from this repository at
+# the pinned workflow SHA - never from the pull request under review - so
+# the write token never executes PR code. Callers gate the caller job to
+# same-repo pull requests and upload the reports manifest as an artifact
+# from their build job.
+#
+# Manifest contract (uploaded by the caller's build):
+#   project:  {name, commit, version}
+#   reports:  [{slug, title, status, summary}]  status: pass|fail|skip|info
+#   coverage: {percent, threshold}              (optional)
+# Aggregate-only manifests fall back to zh_status (pass|fail) + zh_message.
+name: PR gate comment
+
+on:
+  workflow_call:
+    inputs:
+      manifest-artifact:
+        description: Name of the uploaded reports manifest artifact
+        type: string
+        required: false
+        default: reports-input
+      manifest-path:
+        description: Manifest path inside the artifact
+        type: string
+        required: false
+        default: manifest.json
+      reports-url:
+        description: Full reports URL linked from the comment
+        type: string
+        required: false
+        default: ''
+      sarif-artifact:
+        description: Optional CodeQL SARIF artifact name (empty = none)
+        type: string
+        required: false
+        default: ''
+      sonar-host-url:
+        description: SonarQube host URL (empty = no Sonar section fetch)
+        type: string
+        required: false
+        default: ''
+      sonar-project-key:
+        description: SonarQube project key
+        type: string
+        required: false
+        default: ''
+    secrets:
+      sonar-token:
+        description: SonarQube token for live measures (optional)
+        required: false
+
+concurrency:
+  group: pr-gate-comment-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pr-gate-comment:
+    name: PR gate comment
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SONAR_TOKEN: ${{ secrets.sonar-token }}
+      SONAR_HOST_URL: ${{ inputs.sonar-host-url }}
+      SONAR_PROJECT_KEY: ${{ inputs.sonar-project-key }}
+      SONAR_BRANCH: ${{ github.base_ref }}
+      SONAR_PR: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Check out the renderer at the pinned workflow SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+          path: .gate-renderer
+
+      - name: Download reports manifest
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.manifest-artifact }}
+          path: artifacts/reports-input
+
+      - name: Download CodeQL SARIF
+        if: inputs.sarif-artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: ${{ inputs.sarif-artifact }}
+          path: artifacts/codeql
+
+      - name: Post or update the gate comment
+        shell: bash
+        env:
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          MANIFEST_PATH: ${{ inputs.manifest-path }}
+          REPORTS_URL: ${{ inputs.reports-url }}
+        run: |
+          SARIF=$(ls artifacts/codeql/*.sarif 2>/dev/null | head -1 || true)
+          python3 .gate-renderer/tools/pr_comment.py \
+            --repo "$REPO" \
+            --pr "$PR_NUMBER" \
+            --manifest "artifacts/reports-input/$MANIFEST_PATH" \
+            --sarif "$SARIF" \
+            --reports-url "$REPORTS_URL"
