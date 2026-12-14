@@ -128,6 +128,10 @@ jobs:
           name: docs-site
           path: _site
 
+  # Publishing policy is enforced inside the reusable workflows: Prod
+  # publishes automatically, UAT only when this workflow is dispatched
+  # manually on the UAT branch, Dev/feature never publish (build and
+  # artifact validation only). See docs/PUBLISHER.md in BuildReports.
   publish-reports:
     name: Publish reports
     needs: build
