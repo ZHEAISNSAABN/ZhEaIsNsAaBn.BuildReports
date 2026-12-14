@@ -51,6 +51,29 @@ publisher only reads the finished analysis back through the SonarQube API
 and renders a static copy, so the public site never links to the Sonar
 server unless the manifest sets `project.sonarServerUrl`.
 
+## Publishing policy
+
+Cloudflare publishing is deliberately rare - per-batch Dev/UAT deploys
+exceed Cloudflare's deploy limits and publish unreleased content:
+
+- **Prod publishes automatically.** A push to `Prod` (the release merge)
+  deploys the branch site, the version snapshot on a passed run, and the
+  registry entries. Dispatching the caller workflow on `Prod` re-publishes
+  deliberately (for example after a failed publish).
+- **UAT publishes only by hand.** Dispatch the caller workflow manually
+  with the `UAT` branch selected (Actions -> the workflow -> Run workflow
+  -> branch `UAT`): the run builds, then publishes the UAT site and
+  registry entry. A push to `UAT` builds and validates only.
+- **Dev and feature branches never publish**, manual or automatic. Their
+  runs still build the reports/docs sites and upload them as artifacts, so
+  rendering is validated on every run; nothing is deployed or registered.
+
+The guard lives in the `publish-reports` / `publish-docs` reusable
+workflows, so every caller inherits it; a caller publish job that runs on
+Dev or on a UAT push simply skips inside the publisher. Failed runs
+register as failed only where publishing happens (Prod, manual UAT).
+`dry-run: 'true'` always runs - it writes nothing to Cloudflare.
+
 ## Reports manifest (schema v1)
 
 `build-reports` takes a JSON manifest. `textFile`/`htmlFile` paths are
@@ -199,8 +222,8 @@ Secret: `cloudflare-api-token` (required). The job runs 15 minutes max with
 Complete, pinned caller workflows live in `examples/dotnet-caller.yml` and
 `examples/python-caller.yml`. The shape is always: build the site in the
 build job, upload it as an artifact, then call the reusable workflow from a
-publish job that runs even when the build failed (so failed runs register
-too). `<PUBLISHER_SHA>` below is the pinned publisher commit — copy the
+publish job that runs even when the build failed (so failed Prod and
+manual-UAT runs register too; see Publishing policy above). `<PUBLISHER_SHA>` below is the pinned publisher commit — copy the
 exact value from the examples.
 
 .NET caller (sketch):

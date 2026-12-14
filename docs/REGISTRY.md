@@ -7,17 +7,22 @@ The Workers hold no content. Each repo publishes its own data in two places:
    dashified).
 2. **A KV entry** pointing at that deployment — the Worker reads it to route.
 
+Publishing policy (PUBLISHER.md): Prod publishes automatically, UAT only
+on a manual dispatch of the caller workflow, Dev and feature branches
+never publish. The `dev` and legacy keys below are therefore no longer
+written; existing entries serve until they are cleaned up.
+
 ## BuildReports — KV namespace `REPORTS`
 
 Keys:
 
 | Key | When it is written |
 |---|---|
-| `project:<slug>:dev` | Every Dev run that deploys reports |
-| `project:<slug>:uat` | Every UAT run that deploys reports |
+| `project:<slug>:dev` | No longer written (Dev never publishes); legacy entry until cleanup |
+| `project:<slug>:uat` | Manual UAT publish only (caller workflow dispatched on UAT) |
 | `project:<slug>:prod` | Every Prod run that deploys reports |
 | `project:<slug>:prod:<version>` | Every Prod run, for the package version it ships (e.g. `0.9.0`) |
-| `project:<slug>` | Legacy bare key, written on Dev runs only — reads as the Dev entry. Kept until every repo is on branch keys. |
+| `project:<slug>` | Legacy bare key, formerly written on Dev runs — reads as the Dev entry. No longer written; removed with the Dev cleanup. |
 
 Value (same shape for every key):
 
@@ -70,8 +75,8 @@ never read each other, and no repo reads another repo at all.
 
 | Key | Written by | When |
 |---|---|---|
-| `docs:dev` / `docs:uat` / `docs:prod` | the docs repo | Every hub run for that branch |
-| `docs:repo:<repo>:pkg:<slug>:dev` / `:uat` / `:prod` | the package repo | Every API-docs run for that branch |
+| `docs:dev` / `docs:uat` / `docs:prod` | the docs repo | Prod automatically; UAT on manual dispatch only; `dev` no longer written |
+| `docs:repo:<repo>:pkg:<slug>:dev` / `:uat` / `:prod` | the package repo | Prod automatically; UAT on manual dispatch only; `:dev` no longer written |
 | `docs:repo:<repo>:pkg:<slug>:prod:<version>` | the package repo | Every Prod API-docs run, for the package version it ships (e.g. `0.9.0`) |
 | `docs:pkg:<slug>:...` (legacy) | the package repo | Pre-repo keys; read as fallback until the repo republishes with a `repo` input |
 

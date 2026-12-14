@@ -1,6 +1,8 @@
 # Reusable workflow: deploy a documentation site artifact to Cloudflare Pages
 # and register it in the DOCS KV registry (docs/REGISTRY.md). Callers pin this
-# workflow by full SHA; see docs/PUBLISHER.md.
+# workflow by full SHA; see docs/PUBLISHER.md. Publishing policy: Prod
+# publishes automatically, UAT only on a manual dispatch of the caller
+# workflow, Dev/feature branches never publish (guard on the publish job).
 name: Publish docs
 
 on:
@@ -104,6 +106,15 @@ permissions:
 jobs:
   publish:
     name: Publish docs
+    # Publishing policy (docs/PUBLISHER.md): automatic publish only from
+    # Prod (release); UAT publishes only when the caller workflow is
+    # dispatched manually on the UAT branch; Dev and feature branches never
+    # publish, manual or automatic - their runs build and validate the site
+    # as an artifact only. Dry runs always run (no Cloudflare writes).
+    if: >-
+      inputs.dry-run == 'true' ||
+      github.ref_name == 'Prod' ||
+      (github.ref_name == 'UAT' && github.event_name == 'workflow_dispatch')
     runs-on: ${{ fromJSON(inputs.runs-on-json) }}
     timeout-minutes: 15
     permissions:
